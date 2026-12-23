@@ -2,6 +2,12 @@ name: Publish extension release
 on:
   push:
     tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag matching manifest version, for example v5.0.0'
+        required: true
+        type: string
 permissions:
   contents: read
 jobs:
@@ -11,6 +17,8 @@ jobs:
     timeout-minutes: 10
     permissions:
       contents: write
+    env:
+      RELEASE_TAG: ${{ github.event.inputs.tag || github.ref_name }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -23,10 +31,7 @@ jobs:
       - run: npm test
       - run: python3 -m unittest discover -s tests -p '*_test.py'
       - run: python3 tools/package-extension.py --tag "$RELEASE_TAG"
-        env:
-          RELEASE_TAG: ${{ github.ref_name }}
       - name: Publish verified package
-        run: gh release create "$RELEASE_TAG" dist/*.zip dist/*.sha256 --verify-tag --title "GitPulse $RELEASE_TAG" --notes "本地扩展安装包。保留原目录并重新加载可沿用本地数据。完整性限制见项目说明。"
+        run: node tools/publish-release.mjs
         env:
           GH_TOKEN: ${{ github.token }}
-          RELEASE_TAG: ${{ github.ref_name }}

@@ -50,4 +50,6 @@ npm run build:qr
 
 遵循相应依赖许可证。发布标签必须与 manifest 版本一致，Release 工作流会先验证再打包。第三方 Actions 已固定到核对过的提交。
 
+也可从 GitHub Actions → Publish extension release → Run workflow 手动发布，输入与 manifest 对应的标签。
+
 本仓库不包含开发机历史、测试截图、实网 IP、浏览器数据或维护者 Token。所有演示与测试数据均为合成样本。自有源码的开源许可证尚待维护者选择，第三方依赖保留各自许可证。
