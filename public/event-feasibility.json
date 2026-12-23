@@ -1,0 +1,113 @@
+{
+  "schema": 1,
+  "checkedAt": "2026-12-23T16:54:38.106959Z",
+  "source": "OpenDigger public event archives",
+  "scope": "feasibility-audit",
+  "decision": "blocked",
+  "aggregationEnabled": false,
+  "pluginConnected": false,
+  "globalComplete": false,
+  "reasons": [
+    "upstream-explicitly-does-not-guarantee-completeness",
+    "archive-minute-segment-gaps-unresolved",
+    "end-to-end-storage-and-serving-usage-not-measured"
+  ],
+  "cost": {
+    "currency": "USD",
+    "standardPublicRunnerCompute": 0,
+    "publicRepositoryVerified": true,
+    "runner": "ubuntu-24.04",
+    "largerRunnersAllowed": false,
+    "artifactAllowanceReferenceBytes": 524288000,
+    "artifactAllowanceScope": "conservative-GitHub-Free-shared-with-Packages-not-verified-account-remainder",
+    "repositoryArtifactsAtCheck": {
+      "totalCount": 0,
+      "storedBytes": 0
+    },
+    "cacheAllowanceBytes": 10737418240,
+    "cacheIncreaseAllowed": false,
+    "pagesSiteLimitBytes": 1000000000,
+    "pagesMonthlyBandwidthSoftLimitBytes": 100000000000,
+    "fullPipelineFreeCoverage": "unverified",
+    "actionsBenchmarkRun": false,
+    "billingSettingsChanged": false
+  },
+  "archiveAudit": {
+    "checkedAt": "2026-12-23T16:08:50.429176Z",
+    "start": "2026-11-23T15:00:00Z",
+    "end": "2026-12-23T15:00:00Z",
+    "expectedHours": 720,
+    "availableHours": 720,
+    "minuteSegmentGapHours": [
+      {
+        "hour": "2026-11-30T20:00:00Z",
+        "expected": 60,
+        "observed": 50,
+        "rechecked": true
+      },
+      {
+        "hour": "2026-11-30T21:00:00Z",
+        "expected": 60,
+        "observed": 57,
+        "rechecked": true
+      }
+    ],
+    "compressedBytes": 320869165322,
+    "decodedBytes": 1478481015097,
+    "monthlyCompressedGB": 320.869165322,
+    "meanDailyCompressedGB": 10.695638844066668,
+    "meanHourlyCompressedMB": 445.65161850277775,
+    "rawArchivesPersisted": false
+  },
+  "latency": {
+    "recheckAt": "2026-12-23T16:54:38.106959Z",
+    "availableSampleHour": "2026-12-23T14:00:00Z",
+    "availableSampleCreatedAt": "2026-12-23T15:03:33.777000Z",
+    "availableSampleLastModified": "2026-12-23T16:01:40Z",
+    "unavailableHour": "2026-12-23T15:00:00Z",
+    "unavailableHttpStatus": 404,
+    "upstreamDocumentedLatencySeconds": {
+      "min": 30,
+      "max": 21600
+    },
+    "endToEndDelayVerified": false,
+    "notes": "manifest creation, object Last-Modified and first successful availability are different timestamps"
+  },
+  "servingIllustration": {
+    "scope": "hypothetical-not-measured",
+    "payloadBytesPerRefresh": 100000,
+    "refreshesPerUserPer30Days": 720,
+    "bytesPerUserPer30Days": 72000000,
+    "usersAt100GBSoftLimitBeforeOtherTraffic": 1388
+  },
+  "sources": [
+    {
+      "title": "GitHub Actions billing",
+      "url": "https://docs.github.com/en/billing/concepts/product-billing/github-actions"
+    },
+    {
+      "title": "GitHub standard runners",
+      "url": "https://docs.github.com/en/actions/reference/runners/github-hosted-runners"
+    },
+    {
+      "title": "Actions limits",
+      "url": "https://docs.github.com/en/actions/reference/limits"
+    },
+    {
+      "title": "Cache limits and eviction",
+      "url": "https://docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching"
+    },
+    {
+      "title": "GitHub Pages limits",
+      "url": "https://docs.github.com/en/pages/getting-started-with-github-pages/github-pages-limits"
+    },
+    {
+      "title": "OpenDigger collector and completeness",
+      "url": "https://github.com/igrigorik/gharchive.org/issues/323"
+    },
+    {
+      "title": "GitHub Events API latency and window",
+      "url": "https://docs.github.com/en/rest/activity/events"
+    }
+  ]
+}
