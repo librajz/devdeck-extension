@@ -1,0 +1,17 @@
+{
+  "manifest_version": 3,
+  "name": "GitPulse — GitHub 数据看板",
+  "short_name": "GitPulse",
+  "version": "5.0.0",
+  "description": "GitHub 趋势与分类榜单，支持分组收藏、关注关键词和历史快照，内置 IP、时间、二维码、JSON、测速与 Base64 工具。",
+  "icons": { "16":"icons/icon16.png", "32":"icons/icon32.png", "48":"icons/icon48.png", "128":"icons/icon128.png" },
+  "action": { "default_title": "打开 GitPulse" },
+  "chrome_url_overrides": { "newtab": "newtab.html" },
+  "background": { "service_worker": "background.js" },
+  "permissions": ["storage", "alarms"],
+  "host_permissions": ["https://api.github.com/*", "https://github.com/*", "https://ipwho.is/*", "https://my.ippure.com/*", "https://speed.cloudflare.com/*"],
+  "content_security_policy": {
+    "extension_pages": "script-src 'self'; object-src 'none'; img-src 'self' https://avatars.githubusercontent.com; connect-src 'self' https://api.github.com https://github.com https://ipwho.is https://my.ippure.com https://speed.cloudflare.com; frame-src 'none'; base-uri 'none'"
+  },
+  "minimum_chrome_version": "110"
+}

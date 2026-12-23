@@ -1,0 +1,1334 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {createRequire} from 'node:module';
+import {Script} from 'node:vm';
+import {resolve} from 'node:path';
+import {setTimeout as wait} from 'node:timers/promises';
+
+const {JSDOM}=createRequire(import.meta.url)(process.env.JSDOM_PATH || 'jsdom');
+const read=path=>readFileSync(path,'utf8');
+async function until(predicate) {
+  const limit=Date.now()+3000;
+  while (!predicate()) {
+    if (Date.now()>limit) throw new Error('UI condition timed out: '+predicate);
+    await wait(25);
+  }
+}
+const scripts=['extension/core.js','extension/symbols.js','extension/graphics.js','extension/controls.js','extension/qr-code.js',
+  'extension/utilities.js','extension/network.js','extension/codec.js','extension/ip-panel.js','extension/codec-panel.js','extension/speed-panel.js',
+  'extension/time-panel.js','extension/code-panel.js','extension/toolbox.js','tests/fixture.js','extension/newtab.js']
+  .map(path=>new Script(read(path),{filename:resolve(path)}));
+async function app(t,prepare) {
+  // jsdom never loads subresources, and the only data source is the local fixture.
+  const dom=new JSDOM(read('extension/newtab.html'),{runScripts:'outside-only',url:'https://offline.invalid/',pretendToBeVisual:true});
+  const win=dom.window;
+  t.after(()=>win.close());
+  const doc=win.document;
+  win.matchMedia=()=>({matches:false,addEventListener(){}});
+  win.HTMLElement.prototype.scrollIntoView=()=>{};
+  win.HTMLDialogElement.prototype.showModal=function(){ this.open=true; };
+  win.HTMLDialogElement.prototype.close=function(){ this.open=false; };
+  win.structuredClone=structuredClone;
+  win.TextEncoder=TextEncoder;
+  win.TextDecoder=TextDecoder;
+  win.scrollTo=()=>{};
+  for (const script of scripts.slice(0,-1)) script.runInContext(dom.getInternalVMContext());
+  prepare?.(win);
+  scripts.at(-1).runInContext(dom.getInternalVMContext());
+  const el=s=>{const e=doc.querySelector(s);assert.ok(e,'missing '+s);return e;};
+  const click=(a,v='',prefix='')=>el(prefix+'[data-action="'+a+'"]'+(v?'[data-value="'+v+'"]':'')).click();
+  const all=s=>Array.from(doc.querySelectorAll(s));
+  const input=(s,value)=>{el(s).value=value;el(s).dispatchEvent(new win.Event('input',{bubbles:true}));};
+  const submit=async(name)=>{
+    if(name!==undefined)input('#editor input[name=name]',name);
+    el(doc.querySelector('dialog[open]')?'#editor':'#rule-editor').dispatchEvent(new win.Event('submit',{bubbles:true,cancelable:true}));
+    await wait(35);
+  };
+  await wait(180);
+  return {win,el,all,click,input,submit,keys:win.GP.keys,data:win.demo.data};
+}
+test('one period for all three panels, filters, remote search and out-of-order replies',async t=>{
+  const {win,el,all,click,input}=await app(t);
+  await until(()=>all('.entry').length===40);
+  assert.equal(all('.entry').length,40);
+  assert.equal(all('.summary .card').length,4);
+  assert.equal(all('.board').length,2);
+  const calls=win.demo.calls.length;
+  input('#q','deepseek');
+  assert.equal(all('.entry').length,2);
+  assert.equal(win.demo.calls.length,calls);
+  input('#q','');
+  click('filter-text');
+  input('#local','markitdown');
+  assert.equal(all('#list-rows .entry').length,1);
+  assert.equal(all('#top-rows .entry').length,10);
+  click('filter-text');
+  assert.equal(all('.period').length,1);
+  assert.equal(calls,3);
+  assert.equal(el('#top-rows .stars .delta').textContent,'+847');
+  assert.equal(el('#list-rows .forks .delta').textContent,'+68');
+  click('choose','weekly','.period-bar ');
+  assert.equal(all('.skeleton').length,0);
+  assert.equal(el('#top-rows .repo').textContent,'mui/material-ui');
+  assert.equal(el('#top-rows .stars .delta').textContent,'+2.7k');
+  assert.equal(win.document.activeElement.dataset.value,'weekly');
+  await wait(230);
+  click('choose','monthly','.period-bar ');
+  await wait(750);
+  assert.equal(el('#top-rows .repo').textContent,'mui/material-ui');
+  assert.equal(el('#list-rows .entry').dataset.name,'mui/material-ui');
+  assert.match(el('#list-rows .repo small').textContent,/React/);
+  assert.equal(el('#watch-rows .repo > span:last-child').textContent,'FlagOpen/FlagEmbedding');
+  assert.equal(el('#list-rows .stars .delta').textContent,'+9k');
+  input('#q','error');
+  el('#search').dispatchEvent(new win.Event('submit',{bubbles:true,cancelable:true}));
+  await until(()=>!all('#list-rows .skeleton').length);
+  assert.match(el('#list-rows').textContent,/无法连接/);
+  assert.equal(all('#watch-rows .entry').length,10);
+  click('reset','list');
+  await until(()=>all('#list-rows .entry').length>0);
+  assert.equal(all('#list-rows .entry').length,20);
+});
+test('all keywords by default, add in place on Enter or blur, cancel, remove and return to all',async t=>{
+  const {win,el,keys,all,data,click,input}=await app(t,w=>w.demo.data[w.GP.keys.view]={watchKeyword:'agent'});
+  assert.equal(el('.chips .selected').textContent,'全部');
+  assert.equal(new Set(win.demo.calls.filter(c=>c.keyword).map(c=>c.keyword)).size,1);
+  const key=k=>el('#word-input').dispatchEvent(new win.KeyboardEvent('keydown',{key:k,bubbles:true}));
+  click('new-word');
+  assert(!el('dialog').open);
+  assert.equal(all('.chips .chip').length,5);
+  input('#word-input','ai');key('Enter');
+  assert.match(el('#toast').textContent,/已存在/);
+  click('new-word');input('#word-input','topic:llm');key('Enter');
+  await until(()=>all('.chips .word').length===5);
+  assert.equal(data[keys.watch].at(-1),'topic:llm');
+  click('new-word');input('#word-input',' hello  world ');el('#word-input').blur();
+  await until(()=>all('.chips .word').length===6);
+  assert.equal(data[keys.watch].at(-1),'hello world');
+  click('new-word');input('#word-input','ignored');key('Escape');
+  assert.equal(all('#word-input').length,0);
+  click('edit-word');
+  assert.equal(all('.word .remove-word').length,6);
+  click('delete-word','agent');
+  await until(()=>all('.word .remove-word').length===5);
+  assert(!data[keys.watch].includes('agent'));
+  click('edit-word');
+  assert.equal(all('.remove-word').length,0);
+  click('word','rag');
+  click('nav','favorites');click('nav','overview');
+  assert.equal(el('.chips .selected').textContent,'全部');
+});
+test('star, new folder, rename, move, delete without destroying bookmarks and unstar',async t=>{
+  const {keys,data,click,submit,all}=await app(t);
+  const name='deepseek-ai/DeepSeek-R1';
+  click('favorite',name,'.listing ');
+  await submit('测试');
+  assert.equal(data[keys.favorites].find(x=>x.fullName===name).category,'测试');
+  click('folder','测试','aside ');
+  assert.equal(all('.fav').length,1);
+  click('edit-folder','测试');
+  await submit('重命名');
+  assert.equal(data[keys.favorites].find(x=>x.fullName===name).category,'重命名');
+  click('delete-folder','重命名');
+  await submit();
+  assert.equal(data[keys.favorites].find(x=>x.fullName===name).category,'未分类');
+  click('favorite',name);
+  click('use-folder','工作');
+  await submit();
+  assert.equal(data[keys.favorites].find(x=>x.fullName===name).category,'工作');
+  click('favorite',name);
+  click('remove',name);
+  await wait(40);
+  assert(!data[keys.favorites].some(x=>x.fullName===name));
+  click('new-folder');
+  await submit('研究');
+  assert(data[keys.folders].includes('研究'));
+  assert.equal(data[keys.watch].length,4);
+});
+test('settings, language filter, navigation, dark mode and stored token privacy',async t=>{
+  const {el,all,keys,data,click,submit,input,win}=await app(t,w=>{w.demo.data[w.GP.keys.settings]={githubToken:'example-token'};});
+  click('density');
+  click('theme');
+  await wait(50);
+  assert.equal(win.document.documentElement.dataset.theme,'dark');
+  click('settings');
+  assert(!el('dialog').innerHTML.includes('example-token'));
+  el('input[name=uiLang][value=en]').click();
+  click('pref-tab','1');
+  el('input[name=defaultMetric][value=forks]').click();
+  await submit();
+  assert.equal(data[keys.settings].uiLang,'en');
+  assert.equal(data[keys.settings].githubToken,'example-token');
+  assert.equal(el('html').lang,'en');
+  click('nav','apps');
+  await wait(100);
+  click('filter','apps');
+  input('.picker input[name=lang]','Rust');
+  await submit();
+  await until(()=>all('.listing .entry').length===1);
+  assert.equal(all('.listing .entry').length,1);
+  assert.equal(data[keys.view].appsLanguage,'Rust');
+  assert.equal(win.document.querySelector('[data-action=columns]'),null);
+  assert.ok(el('.detailed small'));
+  click('nav','favorites');
+  assert.equal(all('.fav').length,7);
+});
+test('empty keywords, fresh cache, escaped strings and malformed stored data',async t=>{
+  const {all,el,win,click,submit}=await app(t,w=>{
+    const {keys}=w.GP;
+    w.demo.data[keys.watch]=[];
+    w.demo.data[keys.favorites]=[{fullName:'javascript:foo'},{fullName:'a/b',description:'<img onerror=alert(1)>'}];
+    w.demo.data[keys.folders]=['<svg onload=alert(2)>'];
+    const key=w.GP.plan({}).key;
+    w.demo.data[key]={ts:Date.now(),items:[{fullName:'abc/def',stars:800,forks:2,series:[200,800]}],stats:[],basis:'all'};
+  });
+  assert.equal(win.demo.calls.length,1);
+  assert.equal(win.demo.calls[0].period,'all');
+  assert(el('#watch-rows').textContent.includes('还没有'));
+  assert.equal(all('[onload],[onerror]').length,0);
+  click('nav','favorites');
+  assert.equal(all('.fav').length,1);
+  assert.equal(all('.fav [onerror]').length,0);
+  click('nav','overview');
+  click('new-word');
+  el('#word-input').value='"><img onerror=alert(1)>';
+  el('#word-input').dispatchEvent(new win.Event('input',{bubbles:true}));
+  el('#word-input').blur();
+  await wait(50);
+  assert.equal(all('[onerror]').length,0);
+});
+test('stale cached rows appear before revalidation settles and survive a failed query',async t=>{
+  let release;
+  const {el,all}=await app(t,w=>{
+    const {keys}=w.GP;
+    w.demo.data[keys.watch]=[];
+    const key=w.GP.plan({}).key;
+    w.demo.data[key]={ts:Date.now()-7200000,items:[{fullName:'abc/def',stars:82,forks:2,series:[70,82]}],stats:[],basis:'all'};
+    const pending=new Promise(resolve=>{release=()=>resolve({ok:false,code:'timeout'});});
+    w.chrome.runtime.sendMessage=()=>pending;
+  });
+  assert.equal(el('#top-rows .repo > span:last-child').textContent,'abc/def');
+  assert.equal(all('.warning').length,0);
+  release();
+  await until(()=>all('.warning').length===2);
+  assert.match(el('#top-rows .warning').textContent,/连接超时.*已显示缓存/);
+  assert.equal(el('#list-rows .repo > span:last-child').textContent,'abc/def');
+  assert.equal(el('#status').textContent,'部分数据未更新');
+  assert(el('#status').classList.contains('outdated'));
+});
+test('drawer, history, copy and favorite use loaded data without issuing a query',async t=>{
+  const {el,win,click,input,submit,data,keys}=await app(t,w=>{
+    w.demo.data[w.GP.keys.settings]={autoRefresh:false};
+  });
+  const calls=win.demo.calls.length;
+  let link;
+  win.navigator.clipboard={writeText:async value=>{link=value;}};
+  const repo='deepseek-ai/DeepSeek-R1';
+  click('detail',repo,'.listing ');
+  assert(el('dialog').open);
+  assert.equal(el('.repo-heading strong').textContent,repo);
+  assert.match(el('output').textContent,/192,000 Star/);
+  const endX=Number(el('.plot circle').getAttribute('cx'));
+  input('#sample','0');
+  assert.match(el('output').textContent,/1 \/ 14/);
+  assert(Number(el('.plot circle').getAttribute('cx'))<endX);
+  click('copy',repo);
+  await wait(15);
+  assert.equal(link,'https://github.com/'+repo);
+  click('favorite',repo,'dialog ');
+  click('use-folder','工作');
+  assert.equal(el('dialog .chip.selected').textContent,'工作');
+  await submit();
+  assert.equal(data[keys.favorites].find(r=>r.fullName===repo).category,'工作');
+  assert.match(el('#toast').textContent,/已收藏/);
+  assert.equal(win.demo.calls.length,calls);
+});
+test('view preferences persist, density supports keyboard selection and search shortcuts work',async t=>{
+  const {el,win,click,keys,data}=await app(t);
+  function key(key,options={}) {
+    win.document.activeElement.dispatchEvent(new win.KeyboardEvent('keydown',{key,bubbles:true,...options}));
+  }
+  click('drawer');
+  assert(el('body').classList.contains('collapsed'));
+  assert.equal(data[keys.view].collapsed,true);
+  click('density');
+  assert(!el('#density-menu').hidden);
+  key('ArrowUp');
+  assert.equal(win.document.activeElement.dataset.value,'compact');
+  click('set-density','compact');
+  assert.equal(el('body').dataset.density,'compact');
+  assert.equal(data[keys.view].density,'compact');
+  click('density');
+  key('Escape');
+  assert(el('#density-menu').hidden);
+  assert.equal(win.document.querySelector('[data-action=columns]'),null);
+  assert(el('.listing .repo small'));
+  key('k',{metaKey:true});
+  assert.equal(win.document.activeElement.id,'q');
+  click('filter-text');
+  key('Escape');
+  assert(el('#quick-filter').hidden);
+});
+test('a local text reset keeps the category, and the table can be sorted or filtered independently',async t=>{
+  const {el,click,input,all,keys,data,win,submit}=await app(t);
+  click('choose','web','.listing ');
+  await until(()=>all('#list-rows .entry').length>0);
+  const calls=win.demo.calls.length;
+  click('filter-text');
+  input('#local','no-such-record');
+  click('clear-text','list');
+  assert.equal(win.demo.calls.length,calls);
+  assert.equal(el('.platforms .selected').dataset.value,'web');
+  click('choose','forks','.listing ');
+  await until(()=>all('#list-rows .entry').length>0);
+  assert.equal(data[keys.view].listMetric,'forks');
+  assert.equal(data[keys.view].topMetric,'stars');
+  click('filter','list');
+  input('.picker input[name=lang]','Go');
+  await submit();
+  await until(()=>!all('#list-rows .skeleton').length);
+  click('clear-lang','list');
+  await until(()=>all('#list-rows .entry').length>0);
+  assert.equal(data[keys.view].listLanguage,'all');
+});
+test('app rules are edited on the apps page and survive settings resets',async t=>{
+  const {el,all,click,input,submit,win,keys,data}=await app(t,w=>{w.demo.data[w.GP.keys.favorites]=[];});
+  assert.equal(all('aside [data-action=app],aside [data-action=expand][data-value=apps]').length,0);
+  assert.equal(all('aside [data-action=folder]').length,0);
+  click('favorite','deepseek-ai/DeepSeek-R1','.listing ');
+  await submit('');
+  assert.equal(data[keys.folders].length,0);
+  click('nav','apps');
+  const cats=()=>all('.platforms button').map(b=>b.dataset.value);
+  assert.deepEqual(cats(),['android','ios','web','linux']);
+  click('manage-rules');
+  assert.equal(el('dialog').open,false);
+  input('.rule-name','Web');input('.rule-query','topic:llm language:Python');
+  click('choose','ios','.platforms ');
+  click('filter-text');click('filter-text');
+  assert.equal(el('.rule-query').value,'topic:llm language:Python');
+  await submit();
+  assert.match(el('#rule-editor [role=alert]').textContent,/不重复/);
+  input('.rule-name','<AI>');await submit();
+  const id=data[keys.settings].rules[0].id;
+  assert.equal(cats().length,5);
+  click('choose',id,'.platforms ');
+  await until(()=>win.demo.calls.some(c=>c.keyword==='topic:llm language:Python'));
+  assert.equal(el('.platforms .selected').textContent,'<AI>');
+  assert.equal(all('.platforms ai').length,0);
+  click('settings');
+  assert.equal(all('.settings .rule-row,#pref-tab-3').length,0);
+  click('defaults');await submit();
+  assert.equal(data[keys.settings].rules[0].id,id);
+  click('manage-rules');click('add-rule');
+  assert.equal(all('.rule-name').length,2);
+  click('cancel-rules');
+  click('manage-rules');input('.rule-name','模型');input('.rule-query','topic:models');
+  await submit();
+  await until(()=>win.demo.calls.some(c=>c.keyword==='topic:models'));
+  assert.equal(el('.platforms .selected').textContent,'模型');
+  click('manage-rules');click('delete-rule');await submit();
+  assert.equal(data[keys.view].appsCategory,'android');
+  assert.equal(cats().length,4);
+});
+test('combined board projects every keyword before truncation and switches from cache',async t=>{
+  const {win,click,el,all}=await app(t,w=>{
+    w.demo.data[w.GP.keys.settings]={watchCount:2};
+    w.demo.data[w.GP.keys.watch]=['AI','topic:mobile'];
+    const send=w.chrome.runtime.sendMessage;
+    w.chrome.runtime.sendMessage=async m=>{
+      const response=await send(m);
+      if (m.type==='query' && m.input.keyword) {
+        const b=m.input.keyword==='topic:mobile';
+        const row=(fullName,n)=>({fullName,stars:n,forks:n,growth:{daily:{stars:n,forks:n}}});
+        response.value.items=[row(b?'demo/Shared':'demo/shared',99),row(b?'demo/mobile':'demo/ai',b?100:15)];
+        response.value.more=false;
+      }
+      return response;
+    };
+  });
+  const names=()=>all('#watch-rows .entry').map(e=>e.dataset.name.toLowerCase());
+  assert.deepEqual(names(),['demo/mobile','demo/shared']);
+  const calls=win.demo.calls.length;
+  click('word','AI');
+  await until(()=>names().includes('demo/ai'));
+  click('word','AI');
+  click('word','','.chips ');
+  await until(()=>names()[0]==='demo/mobile');
+  assert.equal(el('.chips .selected').textContent,'全部');
+  assert.equal(win.demo.calls.length,calls);
+});
+test('a failed keyword does not hide successful results',async t=>{
+  const {click,el,all}=await app(t,w=>w.demo.data[w.GP.keys.watch]=['AI','error in:name']);
+  assert.equal(all('#watch-rows .entry').length,10);
+  assert.equal(all('#watch-rows .warning').length,1);
+  click('word','AI');
+  await until(()=>all('#watch-rows .warning').length===0);
+  assert.equal(el('.chips .selected').textContent,'AI');
+});
+test('late responses cannot replace a selected keyword or clear a draft',async t=>{
+  let release;
+  const gate=new Promise(resolve=>release=resolve);
+  const {win,el,all,click,input}=await app(t,w=>{
+    const send=w.chrome.runtime.sendMessage;
+    w.demo.data[w.GP.keys.watch]=['AI','slow'];
+    w.chrome.runtime.sendMessage=async m=>{
+      if (m.type==='query' && m.input.keyword==='AI OR slow') {
+        await gate;
+        return {ok:true,value:{ts:Date.now(),items:[],source:'search'}};
+      }
+      return send(m);
+    };
+  });
+  click('word','AI');
+  click('new-word');input('#word-input','draft');
+  release();
+  await until(()=>!el('[data-action=refresh]').disabled);
+  assert.equal(el('.chips .selected').textContent,'AI');
+  assert.equal(el('#word-input').value,'draft');
+  assert.equal(win.document.activeElement.id,'word-input');
+  assert.equal(all('#watch-rows .entry').length,10);
+});
+test('the aggregate reuses the combined cache and does not preload the single-keyword searches',async t=>{
+  const {win,el,all}=await app(t,w=>{
+    w.demo.data[w.GP.keys.watch]=['one','two'];
+    const {key}=w.GP.watchQueries(['one','two'],{pageSize:10})[0];
+    w.demo.data[key]={ts:Date.now(),source:'search',items:['one','two'].map((keyword,i)=>
+      ({fullName:'repo/'+keyword,stars:100,forks:20,growth:{daily:{stars:i+1,forks:0}}}))};
+  });
+  assert.equal(win.demo.calls.filter(c=>c.keyword).length,0);
+  assert.equal(all('#watch-rows .entry').length,2);
+  assert.equal(el('#watch-rows .entry').dataset.name,'repo/two');
+  assert.equal(Object.keys(win.demo.data).filter(k=>k.startsWith(win.GP.keys.cache)).length,1);
+});
+test('OR rejection falls back once, advanced filters stay scoped and failures do not trigger a burst',async t=>{
+  const {win,el,all}=await app(t,w=>{
+    w.demo.data[w.GP.keys.watch]=['one','two','topic:mobile language:Java'];
+    const send=w.chrome.runtime.sendMessage;
+    w.chrome.runtime.sendMessage=async m=>{
+      if (m.type==='query'&&m.input.keyword==='one OR two') return {ok:false,code:'query'};
+      return send(m);
+    };
+  });
+  assert.equal(all('#watch-rows .entry').length,10);
+  assert.equal(all('#watch-rows .warning').length,0);
+  const words=win.demo.calls.filter(c=>c.keyword).map(c=>c.keyword);
+  assert.deepEqual(Array.from(words),['topic:mobile language:Java','one','two']);
+  assert(!words.some(q=>q.includes('OR topic:')));
+  assert.equal(el('.chips .selected').textContent,'全部');
+});
+test('leaving a single keyword during the debounce cancels its pending search',async t=>{
+  const {win,click,el}=await app(t);
+  const before=win.demo.calls.length;
+  click('word','agent');
+  click('word','','.chips ');
+  await wait(160);
+  assert.equal(win.demo.calls.length,before);
+  assert.equal(el('.chips .selected').textContent,'全部');
+});
+test('an incomplete OR search stays explicitly partial, never retries as individual keywords',async t=>{
+  const {win,all}=await app(t,w=>{
+    const send=w.chrome.runtime.sendMessage;
+    w.chrome.runtime.sendMessage=async m=>{
+      const r=await send(m);
+      if (m.type==='query' && m.input.keyword.includes(' OR ')) r.value.warning='partial';
+      return r;
+    };
+  });
+  assert.equal(win.demo.calls.filter(c=>c.keyword).length,1);
+  assert.equal(all('#watch-rows .warning').length,1);
+});
+test('partial results keep a compact expandable explanation and preserve its state on updates',async t=>{
+  const {win,all,el,click}=await app(t,w=>{
+    const send=w.chrome.runtime.sendMessage;
+    w.chrome.runtime.sendMessage=async m=>{
+      const r=await send(m);
+      if (m.type==='query' && m.input.keyword.includes(' OR ')) r.value.warning='partial';
+      return r;
+    };
+  });
+  const details=el('#watch-rows .partial-note');
+  await until(()=>!el('[data-action=refresh]').disabled);
+  assert.match(el('#status').textContent,/^更新于 /);
+  assert(!el('#status').classList.contains('outdated'));
+  assert.equal(details.open,false);
+  assert.match(details.querySelector('summary').textContent,/搜索结果不完整/);
+  assert.match(details.textContent,/Token 只提高请求配额/);
+  assert.equal(all('#watch-rows .entry').length,10);
+  assert(el('#watch-rows').firstElementChild.classList.contains('entry'));
+  assert.equal(el('#watch-rows').lastElementChild,details);
+  details.open=true;
+  details.dispatchEvent(new win.Event('toggle'));
+  click('choose','forks','.watch ');
+  await until(()=>!el('[data-action=refresh]').disabled);
+  assert(el('#watch-rows .partial-note').open);
+  assert.equal(win.demo.calls.filter(c=>c.keyword.includes(' OR ')).length,2);
+});
+test('refresh status still reports failed or stale updates with usable rows',async t=>{
+  for (const [warning,stale] of [['rate',false],['timeout',true],['storage',false],['partial',true]]) {
+    await t.test(warning+(stale?' with stale cache':''),async t=>{
+      const {el,all}=await app(t,w=>{
+        const send=w.chrome.runtime.sendMessage;
+        w.chrome.runtime.sendMessage=async m=>{
+          const r=await send(m);
+          if (m.type==='query' && m.input.keyword.includes(' OR ')) Object.assign(r.value,{warning,stale});
+          return r;
+        };
+      });
+      await until(()=>!el('[data-action=refresh]').disabled);
+      assert.equal(all('#watch-rows .entry').length,10);
+      assert.equal(el('#status').textContent,'部分数据未更新');
+      assert(el('#status').classList.contains('outdated'));
+      assert.equal(all('#watch-rows .warning').length,1);
+    });
+  }
+});
+test('release metadata checks on opening and manually, without installing code or exposing a token',async t=>{
+  const checks=[];
+  const {click,el,win}=await app(t,w=>{
+    const send=w.chrome.runtime.sendMessage;
+    w.chrome.runtime.sendMessage=async m=>{
+      if(m.type!=='release') return send(m);
+      checks.push(m);
+      return {ok:true,value:{status:'ok',current:'5.0.0',latest:m.force?'5.1.0':'5.0.0',
+        available:!!m.force,url:'https://github.com/librajz/gitpulse-extension/releases/tag/v5.1.0'}};
+    };
+  });
+  assert.equal(checks.length,1);
+  click('settings');
+  await until(()=>el('#release-info').textContent.includes('已是最新') && !el('[data-action=check-release]').disabled);
+  assert.match(el('#release-info').textContent,/GitPulse 5.0.0/);
+  click('check-release');
+  await until(()=>el('#release-info').textContent.includes('新版本 5.1.0'));
+  assert(el('#bar [data-action=settings]').classList.contains('has-update'));
+  assert.match(el('#bar [data-action=settings]').getAttribute('aria-label'),/有新版本/);
+  assert(checks.at(-1).force);
+  const link=el('#release-info a');
+  assert.equal(new URL(link.href).origin,'https://github.com');
+  assert.equal(link.target,'_blank');assert.match(link.rel,/noopener/);
+  assert(!win.document.querySelector('[data-action=install-update]'));
+});
+test('token guide expands inside settings and saving never renders the stored token',async t=>{
+  const {win,el,click,submit,all,data,keys,input}=await app(t);
+  click('settings');click('pref-tab','2');
+  assert(el('#token-help').hidden);
+  click('token-help');
+  assert(!el('#token-help').hidden);
+  assert.equal(el('[data-action=token-help]').getAttribute('aria-expanded'),'true');
+  const link=el('#token-help a');
+  assert.equal(new URL(link.href).origin,'https://github.com');
+  assert.equal(link.target,'_blank');
+  assert.match(link.rel,/noopener/);
+  assert.match(el('#token-help').textContent,/Public repositories/);
+  assert.equal(all('#token-help ol li').length,4);
+  assert.equal(el('#github-token').type,'password');
+  input('#github-token','local-test-token');
+  await submit();
+  assert.equal(data[keys.settings].githubToken,'local-test-token');
+  click('settings');click('pref-tab','2');
+  assert(!el('dialog').innerHTML.includes('local-test-token'));
+  assert.equal(el('#github-token').value,'');
+  click('token-help');click('token-help');
+  assert(el('#token-help').hidden);
+});
+test('filtered cache cannot supply an increment board and the page discloses its candidate coverage',async t=>{
+  const {win,click,el,all}=await app(t,w=>{
+    const spec=w.GP.watchQueries(['AI','agent','rag','llm'],{pageSize:10})[0];
+    w.demo.data[spec.key]={ts:Date.now(),source:'search',items:[{fullName:'wrong/high',stars:500000,forks:10000}],
+      searchComplete:true,candidateFloor:100000};
+  });
+  assert.equal(win.demo.calls.filter(c=>c.keyword.includes(' OR ')).length,1);
+  assert.equal(all('[data-name="wrong/high"]').length,0);
+  assert.match(el('.method-link').textContent,/候选增量/);
+  click('method');
+  assert.match(el('dialog').textContent,/候选外/);
+});
+test('search rate limits stop remaining groups without falling back to individual keywords',async t=>{
+  const {win,all,el}=await app(t,w=>{
+    w.demo.data[w.GP.keys.watch]=Array.from({length:12},(_,i)=>'topic:t'+i);
+    const send=w.chrome.runtime.sendMessage;
+    w.chrome.runtime.sendMessage=async m=>{
+      if (m.type==='query' && m.input.keyword) {
+        w.demo.calls.push(m.input);
+        return {ok:false,code:'rate',until:Date.now()+60000};
+      }
+      return send(m);
+    };
+  });
+  assert(win.demo.calls.filter(c=>c.keyword).length<=3);
+  assert.equal(all('#watch-rows .entry').length,0);
+  assert.match(el('#watch-rows').textContent,/请求受限/);
+});
+test('growth, all-time totals and hot switchback are consistent in boards, cards and details',async t=>{
+  const {el,all,click,win,data,keys}=await app(t);
+  assert.equal(all('.entry .delta').length,80);
+  assert.equal(el('.card-1 strong').textContent,'+4.1k');
+  click('detail','','#top-rows ');
+  assert.equal(el('dialog .totals .delta').textContent,'+847');
+  click('close','','dialog ');
+  click('choose','all','.period-bar ');
+  await until(()=>all('#top-rows .entry').length===10);
+  assert.equal(el('#top-rows .repo').textContent,'facebook/react');
+  assert.equal(el('.card-1 .caption').textContent,'Star 总数');
+  assert.equal(all('.entry .delta').length,0);
+  assert.equal(data[keys.view].overviewPeriod,'all');
+  const calls=win.demo.calls.length;
+  click('choose','daily','.period-bar ');
+  assert.equal(all('.entry .delta').length,80);
+  assert.equal(all('.skeleton').length,0);
+  assert.equal(win.demo.calls.length,calls);
+  click('method');
+  assert.match(el('dialog').textContent,/周一/);
+  click('close','','dialog ');
+  click('choose','forks','.listing ');
+  await until(()=>all('#list-rows .entry').length===20);
+  assert.equal(el('#list-rows .forks .delta').textContent,'+91');
+  click('page','3');
+  assert.equal(el('#list-rows .negative').textContent,'-3');
+});
+test('preferences support keyboard, cancel, draft reset, switches and persistent ranking options',async t=>{
+  const {el,all,click,win,data,keys,submit,input}=await app(t);
+  click('settings');
+  el('input[name=theme][value=dark]').click();
+  click('close','','dialog ');
+  assert.equal(el('html').dataset.theme,'light');
+  click('settings');
+  click('defaults');
+  assert(el('dialog').open);
+  assert(!data[keys.settings]);
+  assert.equal(all('dialog [name=showTotals],dialog [name=showDescriptions],dialog [name=defaultCategory],dialog [name=defaultLanguage]').length,0);
+  el('input[name=density][value=roomy]').click();
+  el('[role=tab]').dispatchEvent(new win.KeyboardEvent('keydown',{key:'ArrowRight',bubbles:true}));
+  assert(!el('#pref-1').hidden);
+  input('#editor [name=topCount]','5');
+  input('#editor [name=watchCount]','5');
+  el('input[name=strictGrowth]').click();
+  el('input[name=defaultPeriod][value=monthly]').click();
+  click('pref-tab','2');
+  el('input[name=autoRefresh]').click();
+  assert(el('.refreshMinutesUnit [role=combobox]').disabled);
+  el('input[name=backgroundEnabled]').click();
+  await submit();
+  await until(()=>all('#top-rows .entry').length===5);
+  assert.equal(all('.mini .count small').length,20);
+  assert.equal(all('.mini .delta').length,20);
+  assert.equal(data[keys.view].density,'roomy');
+  assert.equal(data[keys.view].overviewPeriod,'monthly');
+  assert.equal(data[keys.settings].autoRefresh,false);
+  assert.equal(data[keys.settings].backgroundEnabled,false);
+  assert.equal(data[keys.settings].strictGrowth,true);
+  assert.equal(data[keys.settings].refreshMinutes,10);
+  click('settings');
+  click('pref-tab','2');
+  click('clear');
+  await wait(20);
+  assert.match(el('#validation').textContent,/已清除/);
+  click('snapshot');
+  await wait(30);
+  assert.match(el('#validation').textContent,/快照/);
+});
+
+test('visible auto refresh respects TTL, refresh button bypasses it and cache updates from another tab are projected',async t=>{
+  let refresh,changed;
+  const {el,win,click,keys}=await app(t,w=>{
+    w.setInterval=(fn,ms)=>{if(ms===600000) refresh=fn;return 1;};
+    w.chrome.storage.onChanged={addListener:fn=>{changed=fn;}};
+  });
+  assert.equal(typeof refresh,'function');
+  const calls=win.demo.calls.length;
+  refresh();
+  assert.equal(win.demo.calls.length,calls);
+  const name='deepseek-ai/DeepSeek-R1';
+  const sample=[192015,54002,191158,53932,Date.now()+1];
+  const live={date:win.GP.day(Date.now()),rows:{[name]:sample}};
+  changed({[keys.live]:{newValue:live}},'local');
+  await until(()=>el('#top-rows .forks .delta').textContent==='+70');
+  assert.equal(el('#top-rows .stars .delta').textContent,'+847');
+  assert.equal(el('#list-rows .forks .delta').textContent,'+70');
+  click('refresh');
+  await until(()=>win.demo.calls.length===calls+3);
+  assert.equal(el('#list-rows .stars .delta').textContent,'+847');
+});
+test('missing baseline shows pending label and keeps the cumulative value without a rank',async t=>{
+  const {el}=await app(t,w=>{
+    const key=w.GP.plan({}).key;
+    w.demo.data[key]={ts:Date.now(),items:[{fullName:'a/b',stars:999,forks:20,growth:{daily:{stars:null,forks:null}}}]};
+  });
+  assert.equal(el('#list-rows .rank').textContent,'—');
+  assert.equal(el('#list-rows .delta').textContent,'—');
+  assert.equal(el('#list-rows .stars small').textContent,'999');
+  assert.match(el('.basis').textContent,/等待/);
+});
+
+test('automatic verification shares checks, labels mixed metrics and skips all-time queries',async t=>{
+  const {win,click,el,all}=await app(t);
+  assert.equal(win.demo.checks.length,2);
+  assert.equal(all('.source-switch').length,0);
+  assert.equal(el('#top-rows .stars .delta').dataset.source,'github');
+  assert.equal(el('#list-rows .forks .delta').dataset.source,'snapshot');
+  assert.equal(el('#list-rows .entry:nth-child(2) .forks .delta').textContent,'+40');
+  assert.equal(all('#list-rows .entry').length,20);
+  assert.match(el('.basis').textContent,/GitHub 新增 1.*快照净增 9/);
+  assert.equal(el('.card-1 .caption').textContent,'Star 增量');
+  click('detail','','#top-rows ');
+  assert.match(el('dialog .totals').textContent,/GitHub 新增.*快照净增/);
+  click('close','','dialog ');
+  click('choose','all','.period ');
+  await until(()=>all('#top-rows .entry').length===10);
+  click('choose','daily','.period ');
+  assert.equal(el('#top-rows .delta').textContent,'+847');
+  assert.equal(win.demo.checks.length,2);
+});
+
+test('a delayed or failed check leaves the base list usable and removes a failed forced count',async t=>{
+  let release;
+  const {click,el,all,win}=await app(t,w=>{
+    const send=w.chrome.runtime.sendMessage;
+    const pending=new Promise(resolve=>{release=resolve;});
+    w.chrome.runtime.sendMessage=m=>m.type==='additions'?pending:send(m);
+  });
+  await until(()=>!el('[data-action=refresh]').disabled && all('#watch-rows .entry').length===10);
+  assert.equal(el('#top-rows .delta').textContent,'+842');
+  assert.match(el('.basis').textContent,/正在核对/);
+  assert.equal(el('[data-action=refresh]').disabled,false);
+  click('detail','','#top-rows ');
+  assert.equal(el('dialog .totals .delta').textContent,'+842');
+  release({ok:true,value:{ts:Date.now(),items:[{fullName:'deepseek-ai/DeepSeek-R1',counts:{stars:0,forks:99}}]}});
+  await until(()=>el('#top-rows .repo').textContent==='microsoft/markitdown');
+  assert.equal(el('dialog .totals .delta').textContent,'0');
+  assert.equal(el('dialog .totals .delta').dataset.source,'github');
+  click('close','','dialog ');
+  assert.equal(el('#top-rows .entry:last-child .stars .delta').textContent,'0');
+  const send=win.chrome.runtime.sendMessage;
+  win.chrome.runtime.sendMessage=m=>m.type==='additions'?Promise.resolve({ok:false,code:'timeout'}):send(m);
+  click('refresh');
+  await until(()=>el('#top-rows .stars .delta').textContent==='+842');
+  assert.equal(el('#list-rows .forks .delta').textContent,'+68');
+  assert.equal(all('.warning').length,0);
+  assert.equal(all('#list-rows .entry').length,20);
+});
+test('settings and filters expose consistent framework comboboxes and long schedules',async t=>{
+  const {el,all,keys,data,click,submit}=await app(t);
+  click('settings');
+  assert.equal(all('.picker [role=combobox]').length,2);
+  assert.equal(all('dialog select:not([aria-hidden=true])').length,0);
+  el('input[name=refreshMinutes]').value='37';
+  el('input[name=snapshotMinutes]').value='1.5';
+  await submit();
+  assert.equal(data[keys.settings].refreshMinutes,37);
+  assert.equal(data[keys.settings].snapshotMinutes,90);
+  click('settings');
+  assert.equal(el('input[name=snapshotMinutes]').value,'1.5');
+  assert.equal(el('input[name=snapshotMinutesUnit]').value,'60');
+  click('close');
+  click('filter','list');
+  assert.equal(all('dialog [role=combobox]').length,2);
+});
+
+test('midnight with auto refresh disabled invalidates earlier counts without sending queries',async t=>{
+  let rollover;
+  const {win,el}=await app(t,w=>{
+    w.demo.data[w.GP.keys.settings]={autoRefresh:false};
+    const real=w.setTimeout.bind(w);
+    w.setTimeout=(fn,ms,...args)=>{
+      if (ms>60000) {rollover=fn;return 12345;}
+      return real(fn,ms,...args);
+    };
+  });
+  const calls=win.demo.calls.length;
+  const tomorrow=win.Date.now()+86400000;
+  win.Date.now=()=>tomorrow;
+  rollover();
+  assert.equal(el('#top-rows .delta').textContent,'—');
+  assert.equal(win.demo.calls.length,calls);
+});
+
+test('bad schedule returns to Data and blocks saving even from another tab',async t=>{
+  const {el,data,keys,click,submit,input}=await app(t);
+  click('settings');
+  click('pref-tab','2');
+  input('input[name=refreshMinutes]','0');
+  click('pref-tab','0');
+  await submit();
+  assert(!el('#pref-2').hidden);
+  assert.equal(el('input[name=refreshMinutes]').getAttribute('aria-invalid'),'true');
+  assert.match(el('#validation').textContent,/整分钟/);
+  assert(!data[keys.settings]);
+  input('input[name=refreshMinutes]','18');
+  input('input[name=snapshotMinutes]','1.33');
+  await submit();
+  assert(!data[keys.settings]);
+  input('input[name=snapshotMinutes]','2.25');
+  await submit();
+  assert.equal(data[keys.settings].snapshotMinutes,135);
+  assert.equal(data[keys.settings].refreshMinutes,18);
+});
+
+test('a saved 3.5.0 events preference opens the original rankings with totals and trends',async t=>{
+  const {win,el,all,click}=await app(t,w=>{
+    w.demo.data[w.GP.keys.view]={source:'events',overviewPeriod:'daily'};
+    w.demo.data['gitpulse.events.v1.'+w.GP.day(Date.now())+':0']={events:true};
+  });
+  assert.equal(all('[data-action=mode]').length,0);
+  assert.match(el('.method-link').textContent,/候选增量/);
+  assert.equal(el('#top-rows .stars .delta').textContent,'+847');
+  assert.equal(el('#top-rows .stars small').textContent,'192k');
+  assert.equal(el('#list-rows .language').textContent,'Python');
+  assert.equal(all('#list-rows .curve .spark').length,20);
+  assert.equal(all('#list-rows .badge').length,20);
+  assert(!win.demo.calls.some(c=>c.events));
+  click('choose','forks','.top ');
+  await until(()=>el('#top-rows').querySelector('.forks .delta')?.textContent==='+91');
+  assert.equal(el('#top-rows .forks small').textContent,'74k');
+  assert.equal(el('#list-rows .stars .delta').textContent,'+847');
+});
+
+test('auto verification covers apps and per-page limits never truncate the candidate list',async t=>{
+  const {click,el,all,win}=await app(t,w=>{
+    w.demo.data[w.GP.keys.settings]={rankingSize:5};
+  });
+  assert.equal(all('#list-rows .entry').length,20);
+  assert.equal(all('#top-rows .entry').length,5);
+  assert.equal(el('#list-rows .entry:nth-child(7) .forks .delta').dataset.source,'snapshot');
+  click('nav','apps');
+  await until(()=>all('#apps-rows .entry').length===10);
+  assert.equal(el('#apps-rows .stars .delta').dataset.source,'github');
+  click('choose','monthly','.period-bar ');
+  await until(()=>win.demo.checks.some(c=>c.category==='android' && c.period==='monthly'));
+  await until(()=>el('#apps-rows .stars .delta').dataset.source==='snapshot');
+});
+
+test('overview pages are local, ranked continuously, filter across all 50, and reset with the date',async t=>{
+  const {el,all,click,input,win,keys,data,submit}=await app(t,w=>{
+    w.demo.data[w.GP.keys.settings]={pageSize:30};
+  });
+  const calls=win.demo.calls.length,checks=win.demo.checks.length;
+  assert.equal(win.demo.calls.filter(c=>c.pageSize===50 && !c.keyword).length,2);
+  assert.match(el('.footnote').textContent,/Trending \+ Search/);
+  assert.match(el('.pagination').textContent,/1–20 .*50/);
+  assert(el('.pagination .prev').disabled);
+  const names=()=>all('#list-rows .entry').map(e=>e.dataset.name);
+  const first=names();
+  click('page','2');
+  const second=names();
+  assert.equal(el('#list-rows .rank').textContent,'21');
+  click('page','3');
+  const third=names();
+  assert.equal(el('#list-rows .rank').textContent,'41');
+  assert(el('.pagination .next').disabled);
+  assert.deepEqual([first.length,second.length,third.length],[20,20,10]);
+  assert.equal(new Set([...first,...second,...third]).size,50);
+  input('#q','repository-39');
+  assert.equal(names().length,1);
+  assert.equal(el('#list-rows .rank').textContent,'1');
+  input('#q','');
+  assert.deepEqual(names(),first);
+  assert.equal(win.demo.calls.length,calls);
+  assert.equal(win.demo.checks.length,checks);
+  click('page','3');
+  click('choose','weekly','.period ');
+  assert.equal(el('.pagination [aria-current]').dataset.value,'1');
+  await until(()=>!el('[data-action=refresh]').disabled);
+  click('settings');
+  input('input[name=overviewSize]','30');
+  await submit();
+  assert.equal(data[keys.settings].overviewSize,30);
+  assert.equal(names().length,30);
+  click('page','2');
+  assert.equal(names().length,20);
+  click('choose','forks','.listing ');
+  await until(()=>names().length===30);
+  assert.equal(el('.pagination [aria-current]').dataset.value,'1');
+});
+test('numeric page sizes validate limits, jump locally and apply to the apps request',async t=>{
+  const {win,el,all,click,input,submit,keys,data}=await app(t,w=>{
+    w.demo.data[w.GP.keys.settings]={showDescriptions:false,showTotals:false};
+  });
+  assert(el('#list-rows .repo small'));
+  assert(el('#top-rows .count small'));
+  click('settings');click('pref-tab','1');
+  assert.equal(all('#pref-1 input[type=number]').length,4);
+  input('[name=overviewSize]','51');await submit();
+  assert.match(el('#validation').textContent,/50/);
+  input('[name=overviewSize]','7');input('[name=pageSize]','1.5');await submit();
+  assert.match(el('#validation').textContent,/100/);
+  input('[name=pageSize]','73');await submit();
+  assert.equal(data[keys.settings].pageSize,73);
+  assert.equal(all('#list-rows .entry').length,7);
+  input('#list-rows .page-number','8');
+  el('#list-rows .page-number').dispatchEvent(new win.KeyboardEvent('keydown',{key:'Enter',bubbles:true}));
+  assert.equal(el('#list-rows .rank').textContent,'50');
+  assert.equal(all('#list-rows .entry').length,1);
+  click('nav','apps');
+  await until(()=>win.demo.calls.some(c=>c.category==='android' && c.pageSize===73));
+});
+test('late Search fills the list without blocking Trending or replacing verified additions',async t=>{
+  let release;
+  const {el,all}=await app(t,w=>{
+    const send=w.chrome.runtime.sendMessage;
+    const gate=new Promise(resolve=>{release=resolve;});
+    w.chrome.runtime.sendMessage=async m=>{
+      if (m.type==='query' && m.input.period==='all') await gate;
+      return send(m);
+    };
+  });
+  assert.equal(all('#list-rows .entry').length,10);
+  assert.equal(el('#list-rows .stars .delta').textContent,'+847');
+  release();
+  await until(()=>all('#list-rows .entry').length===20);
+  assert.equal(el('#list-rows .stars .delta').textContent,'+847');
+  assert.equal(all('#top-rows .entry').length,10);
+});
+test('Search errors keep the original Trending rows with the actual count',async t=>{
+  const {el,all}=await app(t,w=>{
+    const send=w.chrome.runtime.sendMessage;
+    w.chrome.runtime.sendMessage=m=>m.type==='query' && m.input.period==='all'?Promise.resolve({ok:false,code:'rate'}):send(m);
+  });
+  assert.equal(all('#list-rows .entry').length,10);
+  assert.match(el('.pagination').textContent,/共 10 条/);
+  assert.equal(all('.pagination button').length,0);
+});
+
+test('per-board custom fetch counts and pagination never change the overview list or each other',async t=>{
+  const {el,all,win,click,input,keys,data,submit}=await app(t,w=>{
+    w.demo.data[w.GP.keys.settings]={topCount:23,watchCount:17};
+    w.demo.data[w.GP.keys.view]={nav:'keywords'};
+  });
+  assert.equal(all('[data-action=nav][data-value=keywords],#bar .drawer,.top [data-action=source]').length,0);
+  assert.equal(all('#sidebar .nav-bottom .drawer').length,1);
+  assert.equal(all('#sidebar [data-action=utility]').length,6);
+  await until(()=>all('.board .pagination').length===2);
+  assert(win.demo.calls.some(c=>c.keyword==='agent OR AI OR llm OR rag' && c.pageSize===17));
+  assert.match(el('.top .pagination').textContent,/23 条/);
+  assert.match(el('.watch .pagination').textContent,/17 条/);
+  const n=win.demo.calls.length;
+  click('board-page','2','.top ');
+  click('board-page','3','.top ');
+  assert.equal(el('#top-rows .rank').textContent,'21');
+  assert.equal(all('#top-rows .entry').length,3);
+  assert.equal(el('#watch-rows .rank').textContent,'1');
+  click('board-page','2','.watch ');
+  assert.equal(all('#watch-rows .entry').length,7);
+  assert.equal(el('#watch-rows .rank').textContent,'11');
+  assert.equal(el('#list-rows .rank').textContent,'1');
+  assert.equal(win.demo.calls.length,n);
+  input('#q','deepseek');
+  input('#q','');
+  assert.equal(el('#top-rows .rank').textContent,'1');
+  assert.equal(all('[data-action=board-size]').length,0);
+  click('settings');click('pref-tab','1');
+  input('#editor [name=topCount]','0');
+  await submit();
+  assert.match(el('#validation').textContent,/1000/);
+  input('#editor [name=topCount]','7');
+  await submit();
+  await until(()=>all('#top-rows .entry').length===7);
+  assert.equal(data[keys.settings].topCount,7);
+  assert.equal(data[keys.settings].watchCount,17);
+  assert.equal(all('.top .pagination').length,0);
+});
+test('boards load multiple Search pages and preserve available candidates after a page error',async t=>{
+  const {el,all,win}=await app(t,w=>{
+    w.demo.data[w.GP.keys.settings]={topCount:127,watchCount:122};
+    const send=w.chrome.runtime.sendMessage;
+    w.chrome.runtime.sendMessage=m=>m.type==='query' && m.input.page===2 && m.input.keyword?
+      Promise.resolve({ok:false,code:'timeout'}):send(m);
+  });
+  await until(()=>all('.watch .warning').length===1 && el('.top .pagination').textContent.includes('127 条'));
+  assert.equal(all('#watch-rows .entry').length,10);
+  assert.match(el('.watch .pagination').textContent,/100 条/);
+  assert.equal(win.demo.calls.filter(c=>!c.keyword && c.period==='all' && c.page===1).length,1);
+  assert.equal(win.demo.calls.filter(c=>!c.keyword && c.period==='all' && c.page===2).length,1);
+  assert.equal(all('#list-rows .entry').length,20);
+});
+test('deleting a selected keyword returns to all and deleting the last leaves a usable plus',async t=>{
+  const {el,click,all}=await app(t,w=>{w.demo.data[w.GP.keys.watch]=['AI','agent'];});
+  click('word','AI');click('edit-word');click('delete-word','AI');
+  await until(()=>all('.chips .word').length===1);
+  assert.equal(el('.chips .selected').textContent,'全部');
+  click('delete-word','agent');
+  await until(()=>all('#watch-rows .empty').length===1);
+  assert.equal(el('dialog').open,false);
+  assert.equal(all('#watch-rows .entry').length,0);
+  assert.match(el('#watch-rows').textContent,/还没有/);
+  click('new-word');
+  assert(el('#word-input'));
+});
+test('manual IP lookup stays local for private IPs, escapes results and keeps drafts across tools',async t=>{
+  const calls=[];
+  const {win,click,el,all,input}=await app(t,w=>{
+    w.GPNetwork.exitIP=async()=>null;
+    w.fetch=async url=>{
+      calls.push(url);
+      return Response.json({success:true,ip:'8.8.8.8',city:'<img onerror=alert(1)>',connection:{isp:'Example'}});
+    };
+  });
+  click('utility','ip');
+  assert(el('dialog.toolbox').open);
+  assert.equal(all('iframe').length,0);
+  input('.tool-input','192.168.1.1');
+  assert(el('[data-op=lookup]').disabled);
+  assert.match(el('.tool-output').textContent,/内网/);
+  input('.tool-input','bad');
+  assert.match(el('#validation').textContent,/IPv4/);
+  input('.tool-input','8.8.8.8');
+  assert.equal(calls.length,0);
+  el('[data-op=lookup]').click();
+  await until(()=>el('.tool-output').textContent.includes('Example'));
+  assert.deepEqual(calls,['https://ipwho.is/8.8.8.8?lang=zh-CN']);
+  assert.equal(all('dialog img').length,0);
+  el('[data-op=time]').click();
+  input('.tool-input','0');
+  assert.match(el('.tool-output').textContent,/1970-01-01T00:00:00.000Z/);
+  input('.tool-input','123');
+  el('[data-name=stampUnit]').dispatchEvent(new win.CustomEvent('pick',{detail:{name:'stampUnit',value:'ms'},bubbles:true}));
+  assert.match(el('.tool-output').textContent,/00:00:00.123Z/);
+  input('#datetime','2023-02-29');
+  assert.equal(all('.tool-output code').length,0);
+  el('[data-op=now]').click();
+  assert.equal(all('.tool-output code').length,5);
+  let copied;
+  Object.defineProperty(win.navigator,'clipboard',{value:{writeText:async v=>{copied=v;}}});
+  el('[data-op=copy]').click();
+  assert.equal(copied,el('.tool-output code').textContent);
+  el('[data-op=ip]').click();
+  assert.equal(el('.tool-input').value,'8.8.8.8');
+  el('[data-op=qr]').click();
+  assert(el('[data-op=download]').disabled);
+  el('[data-op=reset]').click();
+  assert.equal(calls.length,1);
+  click('close','','dialog ');
+  assert(!el('dialog').open);
+});
+
+test('a thousand-candidate board stops after ten upstream pages and jumps to rank 991 offline',async t=>{
+  const {win,el,all,input}=await app(t,w=>{
+    w.demo.data[w.GP.keys.settings]={watchCount:1000};
+  });
+  await until(()=>all('.watch .page-number').some(e=>e.dataset.pages==='100'));
+  const calls=win.demo.calls.filter(c=>c.keyword==='agent OR AI OR llm OR rag');
+  assert.equal(calls.length,10);
+  assert(calls.every((c,i)=>c.pageSize===100 && c.page===i+1));
+  const selector='.watch .page-number';
+  for (const n of ['0','101','100']) {
+    input(selector,n);
+    el(selector).dispatchEvent(new win.KeyboardEvent('keydown',{key:'Enter',bubbles:true}));
+    assert.equal(el(selector).value,n==='100'?'100':'1');
+  }
+  assert.equal(el('#watch-rows .rank').textContent,'991');
+  assert.equal(win.demo.calls.filter(c=>c.keyword==='agent OR AI OR llm OR rag').length,10);
+});
+
+test('IP tool separates UDP and HTTPS, makes no permission requests and saves no IP values',async t=>{
+  const calls=[],copied=[];
+  let local='8.8.8.8',proxy='1.1.1.1';
+  const {click,el,input,all,data}=await app(t,w=>{
+    w.navigator.clipboard={writeText:async v=>copied.push(v)};
+    w.GPNetwork.stun=async()=>local?w.GPTools.address(local):null;
+    w.fetch=async url=>{
+      calls.push(url);
+      if (url.startsWith('https://ipwho.is/')) return Response.json({success:true,ip:local,city:'南京',connection:{isp:'宽带'}});
+      if (!proxy) throw Error('offline');
+      return Response.json({ip:proxy,asn:64512,fraudScore:12,isResidential:true,isBroadcast:false,
+        countryCode:'CN',city:'杭州',asOrganization:'<img onerror=alert(1)>'});
+    };
+  });
+  const op=name=>el('[data-op="'+name+'"]').click();
+  assert.equal(calls.length,0);
+  click('utility','ip');
+  await until(()=>el('.ip-actions span').textContent==='出口不同');
+  assert.equal(all('iframe,.ip-panel img').length,0);
+  assert.equal(el('.ip-card.local strong').textContent,local);
+  assert.equal(el('.ip-card.proxy strong').textContent,proxy);
+  assert.equal(el('[data-op=pick-local]').getAttribute('aria-pressed'),'true');
+  await until(()=>el('.tool-output').textContent.includes('南京'));
+  assert.doesNotMatch(el('.tool-output').textContent,/杭州|12 \/ 88/);
+  op('pick-proxy');
+  assert.match(el('.tool-output').textContent,/12 \/ 88/);
+  assert.match(el('.tool-output').textContent,/中国 · 杭州/);
+  assert.doesNotMatch(el('.tool-output').textContent,/南京/);
+  op('pick-local');
+  assert.match(el('.tool-output').textContent,/宽带/);
+  op('copy-local');op('copy-proxy');
+  assert.deepEqual(copied,[local,proxy]);
+  assert.deepEqual(calls,['https://my.ippure.com/v1/info','https://ipwho.is/8.8.8.8?lang=zh-CN']);
+  assert(!JSON.stringify(data).includes(local) && !JSON.stringify(data).includes(proxy));
+  local=proxy;op('self');
+  await until(()=>el('.ip-actions span').textContent==='出口相同');
+  local='2606:4700:4700::1111';op('self');
+  await until(()=>el('.ip-actions span').textContent==='地址族不同');
+  local=null;op('self');
+  await until(()=>el('.local strong').textContent==='未检测到');
+  assert.equal(el('.proxy strong').textContent,proxy);
+  assert(el('[data-op=copy-local]').disabled);
+  assert(el('.ip-info').hidden);
+  proxy=null;local='8.8.8.8';op('self');
+  await until(()=>el('.proxy strong').textContent==='未检测到');
+  assert.equal(el('.local strong').textContent,local);
+  assert.match(el('.tool-output').textContent,/8\.8\.8\.8/);
+  local=null;op('self');
+  await until(()=>el('.ip-actions span').textContent==='检测失败');
+  input('.tool-input','');
+  assert.equal(el('#validation').textContent,'');
+  input('.tool-input','fc00::1');
+  op('time');op('ip');
+  assert.equal(el('.tool-input').value,'fc00::1');
+  assert.equal(el('[data-op=pick-local]').getAttribute('aria-pressed'),'true');
+});
+test('late geolocation cannot replace the selected proxy or label a mismatched IP',async t=>{
+  const pending=[];
+  const {el,click}=await app(t,w=>{
+    w.GPNetwork.stun=async()=>w.GPTools.address('8.8.8.8');
+    w.GPNetwork.exitIP=async()=>({ip:'1.1.1.1',version:4,location:'Proxy city'});
+    w.fetch=(url,opts)=>new Promise(resolve=>pending.push({resolve,signal:opts.signal}));
+  });
+  click('utility','ip');
+  await until(()=>pending.length===1);
+  el('[data-op=pick-proxy]').click();
+  pending[0].resolve(Response.json({success:true,ip:'9.9.9.9',city:'Wrong city'}));
+  await wait(20);
+  assert.match(el('.tool-output').textContent,/Proxy city/);
+  el('[data-op=pick-local]').click();
+  assert.match(el('.tool-output').textContent,/暂无数据/);
+  assert.doesNotMatch(el('.tool-output').textContent,/city/);
+  el('[data-op=self]').click();
+  await until(()=>pending.length===2);
+  el('[data-op=json]').click();
+  assert(pending[1].signal.aborted);
+});
+test('closing IP or editing a manual lookup cancels work and ignores late answers',async t=>{
+  const pending=[];
+  const {click,el,input}=await app(t,w=>{
+    w.GPNetwork.stun=async()=>null;
+    w.fetch=(url,opts)=>new Promise(resolve=>pending.push({resolve,signal:opts.signal,url}));
+  });
+  const op=id=>el('[data-op="'+id+'"]').click();
+  click('utility','ip');
+  input('.tool-input','1.1.1.1');op('lookup');
+  input('.tool-input','10.1.1.1');
+  assert(pending[1].signal.aborted);
+  op('time');
+  assert(pending[0].signal.aborted);
+  op('ip');
+  pending[0].resolve(Response.json({ip:'8.8.8.8',country:'stale'}));
+  pending[1].resolve(Response.json({success:true,ip:'1.1.1.1',city:'stale'}));
+  pending[2].resolve(Response.json({ip:'1.1.1.1'}));
+  await until(()=>el('.proxy strong').textContent==='1.1.1.1');
+  assert.doesNotMatch(el('.ip-panel').textContent,/stale/);
+  assert.equal(el('.tool-input').value,'10.1.1.1');
+  assert.equal(el('[data-op=pick-local]').getAttribute('aria-pressed'),'true');
+  assert(el('.ip-info').hidden);
+});
+test('live clock, independent zones, paused clock, batch errors and TXT output',async t=>{
+  const {win,el,click,input}=await app(t);
+  click('utility','time');
+  const op=name=>el('[data-op="'+name+'"]').click();
+  const pick=(name,value)=>el('[data-name="'+name+'"]').dispatchEvent(new win.CustomEvent('pick',{detail:{name,value},bubbles:true}));
+  op('pause');
+  const fixed=el('.clock-line strong').textContent;
+  op('switch-unit');
+  assert.equal(el('.clock-line strong').textContent.slice(0,10),fixed);
+  op('pause');
+  pick('stampZone','UTC');
+  input('#timestamp','0');
+  op('forward');
+  assert.equal(el('#date-result').value,'1970-01-01 00:00:00');
+  pick('dateZone','Asia/Shanghai');
+  input('#datetime','1970-01-01 08:00:00.001');
+  pick('dateUnit','ms');
+  op('reverse');
+  assert.equal(el('#stamp-result').value,'1');
+  op('batch');
+  pick('batchZone','UTC');
+  input('#batch-input','0\nnope\n-1');
+  op('run-batch');
+  assert.match(el('#batch-result').value,/1970-01-01 00:00:00\n#2 .+\n1969-12-31 23:59:59/);
+  op('clear');op('run-batch');
+  assert.match(el('#validation').textContent,/1000/);
+  pick('direction','date');
+  op('sample');
+  assert.match(el('#batch-result').value,/^0\n\d+\n\d+$/);
+  let name;
+  win.URL.createObjectURL=()=>'blob:local';
+  win.HTMLAnchorElement.prototype.click=function(){name=this.download;};
+  op('export');
+  assert.equal(name,'GitPulse-Time.txt');
+  op('single');
+  assert.equal(el('#timestamp').value,'0');
+});
+test('bundled controls load once and late QR loads do not replace another tool',async t=>{
+  const {win,el,click,all}=await app(t);
+  const {GPPicker,GPQR}=win;
+  win.GPPicker=win.GPQR=undefined;
+  const op=id=>el('[data-op="'+id+'"]').click();
+  click('utility','json');
+  assert.equal(all('script:not([defer])').length,0);
+  op('qr');op('time');
+  const script=file=>el('script[src$="/'+file+'.js"]');
+  assert.equal(all('script:not([defer])').length,2);
+  win.GPPicker=GPPicker;
+  script('controls').onload();
+  await until(()=>all('.time-panel').length);
+  script('qr-code').onerror();
+  await wait(5);
+  assert.equal(all('.time-panel').length,1);
+  op('qr');
+  script('qr-code').onerror();
+  await until(()=>all('.tool-body>button').length);
+  el('.tool-body>button').click();
+  win.GPQR=GPQR;
+  script('qr-code').onload();
+  await until(()=>all('.qr-panel').length);
+  assert.equal(all('script:not([defer])').length,0);
+});
+test('QR drafts, Wi-Fi privacy, validation, local exports and batch generation',async t=>{
+  let copied;
+  const files=[];
+  const {win,el,click,input}=await app(t,w=>{
+    w.HTMLCanvasElement.prototype.getContext=()=>({fillRect(){},drawImage(){}});
+    w.HTMLCanvasElement.prototype.toBlob=cb=>cb(new Blob(['png']));
+    w.URL.createObjectURL=()=>'blob:local';
+    w.HTMLAnchorElement.prototype.click=function(){files.push(this.download);};
+    Object.defineProperty(w.navigator,'clipboard',{value:{writeText:async v=>{copied=v;}}});
+  });
+  click('utility','qr');
+  const op=name=>el('[data-op="'+name+'"]').click();
+  input('.tool-input','GitPulse');
+  op('type-wifi');
+  input('[data-key=ssid]','X;Y');
+  assert(el('[data-op=download]').disabled);
+  input('[data-key=pass]','example');
+  op('reveal');
+  assert.equal(el('[data-key=pass]').type,'text');
+  op('copy-text');
+  assert.match(copied,/T:WPA;S:X\\;Y;P:example;;/);
+  el('[data-name=security]').dispatchEvent(new win.CustomEvent('pick',{detail:{name:'security',value:'nopass'},bubbles:true}));
+  assert(el('.wifi-pass').hidden);
+  op('type-text');
+  assert.equal(el('.tool-input').value,'GitPulse');
+  op('vector');op('download');
+  await until(()=>files.length===2);
+  assert.deepEqual(files,['GitPulse-QR.svg','GitPulse-QR.png']);
+  input('[data-color=ink]','#ffffff');
+  assert(el('[data-op=download]').disabled);
+  input('[data-color=ink]','#000000');
+  op('type-batch');
+  input('.tool-input','x\n'.repeat(101));
+  assert.match(el('#validation').textContent,/100/);
+  input('.tool-input','Hello\nGitPulse');
+  op('download');
+  await until(()=>files.length===3);
+  assert.equal(files[2],'GitPulse-QR.zip');
+});
+
+test('JSON tools validate, expose a searchable tree, preserve duplicates and copy a pointer',async t=>{
+  const {win,click,el,input}=await app(t);
+  let copied;
+  Object.defineProperty(win.navigator,'clipboard',{value:{writeText:async value=>{copied=value;}}});
+  click('utility','json');
+  const op=name=>el('[data-op="'+name+'"]').click();
+  assert.equal(win.document.querySelectorAll('[data-op=example],[data-op=space2],[data-op=space4],[data-op=use]').length,0);
+  input('.source','{"project":"GitPulse","list":[1,2]}');
+  assert.match(el('.target').value,/\n  "project"/);
+  op('minify');
+  assert.ok(!el('.target').value.includes('\n'));
+  op('tree');
+  input('.json-tree input','GitPulse');
+  el('[data-pointer="/project"]').click();
+  assert.equal(copied,'/project');
+  op('source');
+  input('.source','{ "a" : 5 }');
+  assert.equal(el('.target').value,'{"a":5}');
+  input('.source','{"z":1,"a":"<img>","a":2}');
+  op('sort');
+  assert.match(el('.codec-status').textContent,/重复键 1/);
+  assert.equal(el('.target').value.indexOf('"a"'),4);
+  op('escape');
+  const escaped=el('.target').value;
+  op('unescape');input('.source',escaped);
+  assert.match(el('.target').value,/img/);
+  op('clear');op('check');
+  assert.equal(el('.target').value,'');
+  input('.source','{"a":}');
+  assert(el('.codec-status.bad'));
+  op('base64');op('json');
+  assert.equal(el('.source').value,'{"a":}');
+});
+test('large JSON edits discard stale work and resume the selected mode on return',async t=>{
+  const {click,el,input}=await app(t);
+  click('utility','json');
+  el('[data-op=minify]').click();
+  const huge='x'.repeat(65000);
+  input('.source',JSON.stringify({huge}));
+  input('.source','{ "a" : 3 }');
+  await wait(150);
+  assert.equal(el('.target').value,'{"a":3}');
+  input('.source',JSON.stringify({huge}));
+  el('[data-op=base64]').click();
+  el('[data-op=json]').click();
+  assert.equal(el('.target').value,JSON.stringify({huge}));
+  el('[data-op=clear]').click();
+  assert.equal(el('.target').value,'');
+  assert(el('[data-op=save-result]').disabled);
+});
+test('Base64 encodes, decodes, handles invalid input, binary files and downloads locally',async t=>{
+  const {win,click,el,input}=await app(t);
+  click('utility','base64');
+  const op=name=>el('[data-op="'+name+'"]').click();
+  input('.source','你好');
+  assert.equal(el('.target').value,'5L2g5aW9');
+  el('#uri').click();
+  assert.match(el('.target').value,/^data:text\/plain/);
+  op('use');op('decode');
+  assert.equal(el('.target').value,'你好');
+  input('.source','xx!');
+  assert(el('.codec-status.bad'));
+  assert.equal(el('.target').value,'');
+  input('.source','YQ==');
+  assert.equal(el('.target').value,'a');
+  op('encode');
+  const file=el('.base64-panel input[type=file]');
+  Object.defineProperty(file,'files',{value:[{name:'data.bin',type:'application/octet-stream',size:3,arrayBuffer:async()=>Uint8Array.of(255,0,254).buffer}]});
+  file.dispatchEvent(new win.Event('change'));
+  await until(()=>el('.target').value.includes('octet-stream'));
+  op('use');op('decode');
+  assert.match(el('.codec-status').textContent,/二进制/);
+  let name;
+  win.URL.createObjectURL=()=>'blob:local';
+  win.HTMLAnchorElement.prototype.click=function(){name=this.download;};
+  op('save-result');
+  assert.equal(name,'GitPulse-Base64.bin');
+});
+test('speed test only starts on request, switches profiles, shows a history and stops on tab switch',async t=>{
+  const calls=[];
+  let tick=0,hold=false,cancelled=false;
+  const {click,el}=await app(t,w=>{
+
+    w.performance.now=()=>tick;
+    w.fetch=async(url,opts)=>{
+      calls.push(url);
+      tick+=30;
+      if (hold) return new Promise((resolve,reject)=>opts.signal.addEventListener('abort',()=>{cancelled=true;reject(Error());}));
+      return {ok:true,arrayBuffer:async()=>({byteLength:Number(new URL(url).searchParams.get('bytes'))})};
+    };
+  });
+  click('utility','speed');
+  const op=name=>el('[data-op="'+name+'"]').click();
+  assert.equal(calls.length,0);
+  op('latency');op('start');
+  await until(()=>!el('.speed-history').hidden);
+  assert.equal(calls.length,13);
+  assert.equal(el('[data-metric=latency]').textContent,'30.0');
+  assert.equal(el('.meter-number').textContent,'30.0');
+  assert.equal(el('.speed-plot').querySelectorAll('.lag-dot').length,12);
+  el('[data-stat=jitter]').click();
+  await until(()=>el('.meter-number').textContent==='0.0');
+  op('quick');
+  hold=true;op('start');
+  await until(()=>calls.length>13);
+  op('time');
+  assert.equal(cancelled,true);
+  op('speed');
+  assert.equal(el('.speed-status').textContent,'已停止');
+});

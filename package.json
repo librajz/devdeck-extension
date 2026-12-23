@@ -1,0 +1,17 @@
+{
+  "name": "gitpulse-extension",
+  "version": "5.0.0",
+  "private": true,
+  "description": "Local Chrome dashboard and developer tools",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "test": "node --test --experimental-test-coverage --test-coverage-include='**/extension/*.js' --test-coverage-exclude='**/extension/controls.js' --test-coverage-exclude='**/extension/qr-code.js' tests/*.test.mjs",
+    "build:controls": "node tools/build-controls.cjs",
+    "build:qr": "node tools/build-qr.cjs"
+  },
+  "devDependencies": {
+    "jsdom": "26.1.0"
+  }
+}

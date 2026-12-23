@@ -1,0 +1,30 @@
+name: Audit public event coverage
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '17 3 * * *'
+permissions:
+  contents: read
+concurrency:
+  group: event-coverage-audit
+  cancel-in-progress: false
+jobs:
+  audit:
+    if: github.event.repository.private == false && (github.event_name == 'workflow_dispatch' || vars.GITPULSE_AUDIT_ENABLED == 'true')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: '3.13'
+      - run: python3 research/audit_event_month.py --output audit/month-coverage.json
+      - run: python3 tools/coverage-report.py audit/month-coverage.json --output audit/coverage.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: event-coverage
+          path: audit/*.json
+          retention-days: 3
+          if-no-files-found: error

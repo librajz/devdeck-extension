@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <meta name="referrer" content="no-referrer">
+  <title>GitPulse · GitHub</title>
+  <link rel="icon" href="icons/icon32.png">
+  <link rel="stylesheet" href="newtab.css">
+  <script defer src="core.js"></script>
+  <script defer src="symbols.js"></script>
+  <script defer src="graphics.js"></script>
+  <script defer src="utilities.js"></script>
+  <script defer src="network.js"></script>
+  <script defer src="codec.js"></script>
+  <script defer src="ip-panel.js"></script>
+  <script defer src="codec-panel.js"></script>
+  <script defer src="speed-panel.js"></script>
+  <script defer src="time-panel.js"></script>
+  <script defer src="code-panel.js"></script>
+  <script defer src="toolbox.js"></script>
+  <script defer src="newtab.js"></script>
+</head>
+<body>
+  <header id="bar"></header>
+  <aside id="sidebar"></aside>
+  <div id="mobile-nav"></div>
+  <button id="scrim" type="button" data-action="dismiss-nav" aria-label="关闭菜单" tabindex="-1"></button>
+  <main>
+    <div id="content"></div>
+  </main>
+  <dialog id="modal" aria-labelledby="modal-title"></dialog>
+  <div role="status" id="toast" hidden></div>
+</body>
+</html>

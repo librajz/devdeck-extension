@@ -1,0 +1,13 @@
+node_modules/
+dist/
+publish/
+__pycache__/
+*.pyc
+.DS_Store
+.env
+.env.*
+*.pem
+*.key
+*.zip
+qa/
+preview.html
