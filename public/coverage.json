@@ -1,38 +1,20 @@
 {
-  "schema": 1,
-  "source": "OpenDigger public event archives",
-  "scope": "archive-manifests",
+  "schema": 2,
+  "source": "OpenDigger public events",
+  "scope": "observed-public-events",
+  "aggregationEnabled": true,
   "globalComplete": false,
-  "aggregationEnabled": false,
-  "checkedAt": "2026-12-23T16:08:50.429176Z",
-  "start": "2026-11-23T15:00:00Z",
-  "end": "2026-12-23T15:00:00Z",
-  "expectedHours": 720,
-  "availableHours": 720,
-  "uncheckedHours": [],
-  "missingHours": [],
-  "failedHours": [],
-  "minuteGaps": [
-    {
-      "hour": "2026-11-30T20:00:00Z",
-      "segmentCount": 50
-    },
-    {
-      "hour": "2026-11-30T21:00:00Z",
-      "segmentCount": 57
-    }
-  ],
-  "compressedBytes": 320869165322,
-  "decodedBytes": 1478481015097,
-  "assemblyDelaySeconds": {
-    "p50": 175.648,
-    "p95": 204.044,
-    "max": 221.325
+  "historicalBackfill": false,
+  "startedAt": "2026-12-23T17:09:48Z",
+  "timeZone": "Asia/Shanghai",
+  "retentionDays": 32,
+  "snapshotUrl": "https://raw.githubusercontent.com/librajz/gitpulse-extension/rankings/snapshot.json",
+  "statusUrl": "https://raw.githubusercontent.com/librajz/gitpulse-extension/rankings/status.json",
+  "limits": {
+    "stateBytes": 1073741824,
+    "jsonBytes": 2097152,
+    "runner": "ubuntu-24.04",
+    "paidResources": false
   },
-  "upstreamCompleteness": "unproven",
-  "reasons": [
-    "upstream-completeness-unproven",
-    "full-aggregation-not-run",
-    "archive-coverage-unconfirmed"
-  ]
+  "notes": "Counts cover collected events since activation. Upstream completeness is not guaranteed."
 }

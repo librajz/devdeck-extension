@@ -24,12 +24,12 @@ globalThis.GitUpdates = (() => {
     async function run(force) {
       const saved=(await storage.get(key))[key];
       const now=clock();
-      const valid=saved?.repo===repo && Number.isFinite(saved.at) && saved.at<=now;
+      const valid=saved?.schema===2 && saved?.repo===repo && Number.isFinite(saved.at) && saved.at<=now;
       const ttl=saved?.status==='ok' || saved?.status==='unpublished'?86400000:900000;
       if (valid && now<Math.max(saved.until||0,saved.at+(force?60000:ttl))) return present(saved);
       const controller=new AbortController();
       const timer=setTimeout(()=>controller.abort(),timeout);
-      let result={repo,at:now,url:base+'/releases',latest:'',status:'unpublished'};
+      let result={schema:2,repo,at:now,url:base+'/releases',latest:'',status:'unpublished'};
       try {
         const response=await request('https://api.github.com/repos/'+repo+'/releases/latest',
           {headers:{Accept:'application/vnd.github+json'},signal:controller.signal});

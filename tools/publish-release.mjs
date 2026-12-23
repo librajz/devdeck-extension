@@ -27,10 +27,11 @@ export function publishRelease({tag,sha,repo,version,files,run}) {
   if (release) {
     if (!ref || release.tagName!==tag || release.isDraft) throw Error('Existing release requires review');
     run(['release','upload',tag,...files,'--repo',repo,'--clobber']);
+    run(['release','edit',tag,'--repo',repo,'--latest']);
     return {tag,reused:true};
   }
   run(['release','create',tag,...files,'--repo',repo,'--target',sha,'--title','GitPulse '+tag,
-    '--notes','本地扩展安装包。覆盖原目录并重新加载可沿用本地数据。数据覆盖限制见项目说明。']);
+    '--latest','--notes-file','CHANGELOG.md']);
   return {tag,reused:false};
 }
 

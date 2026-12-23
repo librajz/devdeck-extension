@@ -120,6 +120,16 @@ globalThis.GP = (() => {
     const key = keys.cache + JSON.stringify(trending ? spec : {...spec,period:'all'});
     return {spec,key,trending};
   }
+  function boardPlan(input) {
+    const p=plan(input);
+    if (['top','list'].includes(input.area) && p.spec.period!=='all' && !p.spec.keyword &&
+        p.spec.category==='all' && p.spec.language==='all') {
+      p.spec={...p.spec,pageSize:50,events:true,limit:Math.max(50,boardCount(input.count) || 10)};
+      p.key='gitpulse.event-board.v1.'+JSON.stringify(p.spec);
+      p.trending=false;
+    }
+    return p;
+  }
   function searchURL(spec) {
     const {keyword,category,metric,language,page,pageSize} = spec;
     const terms = [];
@@ -172,7 +182,9 @@ globalThis.GP = (() => {
     return d.getTime();
   }
   function fresh(result,settings,now=Date.now()) {
-    return usable(result,now) && !result.stale && day(result.ts)===day(now) &&
+    if (!usable(result,now) || result.stale) return false;
+    const sameDay=result?.source==='events'?result.eventDate===new Date(now+8*3600000).toISOString().slice(0,10):day(result?.ts)===day(now);
+    return sameDay &&
       now>=result.ts && now-result.ts<settings.refreshMinutes*60000;
   }
   function candidates(items,spec,settings) {
@@ -241,15 +253,16 @@ globalThis.GP = (() => {
   }
   function project(result,{period,metric,strictGrowth,refreshMinutes=defaults.refreshMinutes},now=Date.now(),live,verified) {
     const all=period==='all';
-    const current=day(result.ts)===day(now);
-    const samples=!result.direct && current && live?.date===day(now) ? live.rows : null;
+    const events=result.source==='events';
+    const current=events?result.eventDate===new Date(now+8*3600000).toISOString().slice(0,10):day(result.ts)===day(now);
+    const samples=!events && !result.direct && current && live?.date===day(now) ? live.rows : null;
     const items=result.items.map(row=>{
       const r=withLatest(row,samples?.[row.fullName],result.ts,metric);
       const raw=!all && current ? r.growth?.[period] : null;
       let change=strictGrowth && raw?.partial?null:raw;
       const origins={};
       // Keep measured additions separate. Live samples must update only the net-change fallback.
-      const checked=!all && !result.direct && current && verified?.get(period+':'+r.fullName);
+      const checked=!events && !all && !result.direct && current && verified?.get(period+':'+r.fullName);
       const usable=fresh(checked,{refreshMinutes},now);
       for (const key of metrics) {
         const n=usable ? checked[key] : null;
@@ -257,7 +270,7 @@ globalThis.GP = (() => {
           change={...change,[key]:n};
           origins[key]='github';
         } else if (change?.[key]!=null) {
-          origins[key]=result.direct?'github':key==='stars' && raw.upstream?'trending':raw.partial?'partial':'snapshot';
+          origins[key]=events?(raw.partial?'event-partial':'events'):result.direct?'github':key==='stars' && raw.upstream?'trending':raw.partial?'partial':'snapshot';
         }
       }
       const delta=change?.[metric] ?? null;
@@ -281,6 +294,6 @@ globalThis.GP = (() => {
     if (/\b(web|react|angular|vue|javascript|typescript|css|html|next.js|svelte|self-hosted)\b/.test(labels)) return 'web';
     return 'tools';
   }
-  return {keys,defaults,cacheLimits,usable,topics,languages,days,metrics,categories,appRules,categoryIds,validName,clean,state,plan,
+  return {keys,defaults,cacheLimits,usable,topics,languages,days,metrics,categories,appRules,categoryIds,validName,clean,state,plan,boardPlan,
     searchURL,watchQueries,trendingURL,day,shift,periodStart,fresh,candidates,overview,mergeWatch,project,matches,categoryOf,units,interval,boardCount};
 })();

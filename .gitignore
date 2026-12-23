@@ -11,3 +11,5 @@ __pycache__/
 *.zip
 qa/
 preview.html
+.events-state/
+generated/

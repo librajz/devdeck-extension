@@ -215,17 +215,19 @@
   }
   const periodFor=area=>area==='apps'?view.appsPeriod:view.overviewPeriod;
   function originName(id) {
-    return ({github:t('GitHub 新增','GitHub additions'),snapshot:t('快照净增','Snapshot change'),
+    return ({events:t('公开事件','Public events'),'event-partial':t('启用后事件','Events since activation'),github:t('GitHub 新增','GitHub additions'),snapshot:t('快照净增','Snapshot change'),
       partial:t('期内快照','Partial snapshot'),trending:'GitHub Trending'})[id] || t('暂无数据','Unavailable');
   }
   function breakdown(items,key) {
-    const counts={github:0,snapshot:0,partial:0,trending:0};
+    const counts={events:0,'event-partial':0,github:0,snapshot:0,partial:0,trending:0};
     for (const row of items) if (row.origins?.[key]) counts[row.origins[key]]++;
     return Object.entries(counts).filter(([,n])=>n).map(([id,n])=>originName(id)+' '+n).join(' · ');
   }
   function sourceDescription(area) {
     const p=panels[area];
     if (!p?.ts) return '';
+    if (p.source==='events') return p.eventStatus==='preparing'?t('采集中','Collecting'):
+      t('公开事件 · ','Public events · ')+(p.eventMeta?.partial?t('启用后','Since activation'):label(periodFor(area)));
     if (p.provisional) return t('当前样本已重排，正在更新仓库列表','Local sample · Updating repositories');
     const metric=view[area+'Metric'], title=label(metric);
     if (p.basis==='all') return t('按累计 ','Total ')+title+t(' 排名',' ranking');
@@ -237,6 +239,8 @@
   function info(area,brief=false) {
     const p=panels[area];
     if (!p?.ts) return '';
+    if (p.source==='events') return 'OpenDigger · UTC+8'+(p.eventMeta?.collectedThrough?
+      ' · '+t('采集至 ','Collected through ')+new Date(p.eventMeta.collectedThrough).toLocaleString(settings.uiLang):'');
     const source=p.source==='mixed'?'GitHub Trending + Search':p.source==='trending'?'GitHub Trending':'GitHub Search';
     const fill=p.filling?t(' · 正在补充列表',' · Loading more repositories'):
       p.fillError?t(' · 补充查询未完成',' · Supplement unavailable'):'';
@@ -248,6 +252,7 @@
     const title=t('排名说明','How rankings work');
     dialog('method',title,
       '<p>'+t('按本地零点、周一或每月 1 日起算。总榜按累计值排名。','Periods start at local midnight, on Monday or on day one. All time uses totals.')+'</p>'+
+      '<p>'+t('公开事件榜按 UTC+8，从启用时起累计 Star/Fork 动作，不回填历史。上游可能漏采，未承诺全站完整。筛选、关键词和应用使用候选榜。','Public events use UTC+8 and start at activation, without backfill. Upstream gaps remain possible. Filters, keywords and apps use candidate rankings.')+'</p>'+
       '<p>'+t('蓝点为 GitHub 可核实的新增，缺失时用快照净增。≈ 表示周期不完整，* 表示 Trending，— 表示暂无数据。','Blue dots mark verified additions. Other changes use snapshots. ≈ partial period, * Trending, — unavailable.')+'</p>'+
       '<p>'+t('当前按已获取仓库的增量排名，可能漏掉候选外的高增长仓库。','Growth ranks cover fetched repositories and can miss fast growers outside the sample.')+'</p>');
     modal.querySelector('footer').remove();
@@ -257,7 +262,7 @@
     const start=GP.day(GP.periodStart(period,now));
     const end=GP.day(now);
     const date=all?t('全部时间','All time'):start===end?end:start+' – '+end.slice(start.slice(0,4)===end.slice(0,4)?5:0);
-    const hint=all?t('按累计值排名','Ranked by totals'):settings.strictGrowth?
+    const hint=all?t('按累计值排名','Ranked by totals'):area!=='apps' && requestFor('top').spec.events?t('公开事件榜 · UTC+8','Public events · UTC+8'):settings.strictGrowth?
       t('候选增量 · 完整周期','Candidate growth · Full periods'):
       t('候选增量','Candidate growth');
     return '<div class="period-bar">'+segmented(area,'Period',Object.keys(days),label,'period')+
@@ -271,7 +276,7 @@
     return text.length>(v<0?5:4)?brief.format(v).replace('K','k'):text;
   }
   const signed=(v,exact=false)=>v==null?'—':(v>0?'+':'')+(exact?v.toLocaleString(settings.uiLang):countText(v));
-  const marker=(row,key)=>({trending:'*',partial:'≈'})[row.origins?.[key]] || '';
+  const marker=(row,key)=>({trending:'*',partial:'≈','event-partial':'≈'})[row.origins?.[key]] || '';
   function stats() {
     const top=panels.top;
     const items=top?.items || [];
@@ -289,7 +294,7 @@
       const total=items.reduce((n,r)=>n+r[key],0);
       const mark=valid.some(r=>marker(r,key)==='*')?'*':valid.some(r=>marker(r,key))?'≈':'';
       const amount=!valid.length?'—':all?countText(total):mark+signed(sum);
-      const sub=all?t('热门榜单','Top repos'):totalText+countText(total);
+      const sub=top?.source==='events'?t('榜内事件','Board events'):all?t('热门榜单','Top repos'):totalText+countText(total);
       return [i?'git-fork':'star',label(key)+(all?t(' 总数',' total'):t(' 增量',' change')),i?2:1,
         amount,sub,values,t('热门榜单 · 按排名显示数值分布','Top repos · Distribution by rank')+
         ' · '+valid.length+'/'+items.length+' · '+(valid.length?sum.toLocaleString():'—')+(all?'':' · '+breakdown(valid,key))];
@@ -382,6 +387,7 @@
     if (!items.length) {
       if (p.loading || !panels[area]) return '<div class="skeleton" aria-label="'+t('加载中','Loading')+'"></div>';
       if (p.error || p.warning) return empty(errorText(p.error||p),'retry',t('重试','Retry'),area);
+      if (p.source==='events' && p.eventStatus==='preparing') return empty(t('采集中','Collecting'));
       if (query || (!mini && local)) return empty(t('没有匹配的仓库','No matching repositories'),'clear-text',t('清除筛选','Reset filters'),area);
       return empty(t('没有匹配的仓库','No matching repositories'),'reset',t('清除筛选','Reset filters'),area);
     }
@@ -524,9 +530,8 @@
     const keyword=area==='watch' ? view.watchKeyword || words[0] : wide ? remote || rule?.query || '' : '';
     const size=area==='watch'?Math.min(100,settings.watchCount):area==='apps'?settings.pageSize:
       area==='top' && settings.topCount>50?100:50;
-    const p=plan({category:keyword ? 'all':view[area+'Category'],keyword,metric:view[area+'Metric'],
+    return GP.boardPlan({area,count:settings.topCount,category:keyword ? 'all':view[area+'Category'],keyword,metric:view[area+'Metric'],
       period:periodFor(area),language:view[area+'Language'],pageSize:size,page});
-    return p;
   }
   function current(area,p) { return panels[area]===p && visible().includes(area); }
   function project(result,spec) {
@@ -546,6 +551,7 @@
     epoch++;
   }
   function request(key,spec,force,items) {
+    if (!items && !force && spec.events && GP.fresh(hot.get(key),settings)) return Promise.resolve(hot.get(key));
     if (!requests.has(key)) {
       const version=epoch;
       const promise=send(items?'additions':'query',{input:spec,force,items}).then(result=>{
@@ -558,6 +564,7 @@
   }
   // Paint the full candidate list immediately. Only complete timestamp counts override the fallback.
   async function verify(area,p,spec,rows,force) {
+    if (p.source==='events') return;
     if (spec.period==='all' || !rows?.length || p.stale || p.provisional || GP.day(p.ts)!==GP.day(Date.now())) return;
     const prefix=spec.period+':';
     const candidates=GP.candidates(rows,spec,settings);
@@ -1095,7 +1102,7 @@
       (repo.description ? '<p>'+esc(repo.description)+'</p>':'')+
       '<div class="tags">'+languageCell(repo)+tags+'</div><div class="totals">'+
       detailCounts(repo,area)+'</div>'+
-      (area?'<h3>'+metric+t(' 趋势',' history')+'</h3><div class="history">'+chart+'</div><p class="detail-source">'+esc(info(area))+'</p>':'')+
+      (area?(panels[area]?.source==='events'?'':'<h3>'+metric+t(' 趋势',' history')+'</h3><div class="history">'+chart+'</div>')+'<p class="detail-source">'+esc(info(area))+'</p>':'')+
       (saved?'<div class="saved-location">'+icon('folder',16)+esc(folderName(saved.category))+'</div>':'')+
       '<div id="validation" role="status"></div><footer>'+button('favorite',icon('bookmark',16,!!saved)+edit,edit,'soft',name)+
       '<a class="primary" href="https://github.com/'+esc(name)+'" target="_blank" rel="noreferrer noopener">'+open+icon('external-link',15)+'</a></footer></article>';

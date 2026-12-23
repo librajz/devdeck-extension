@@ -20,6 +20,8 @@ test('manual release creates a missing tag at the tested commit and uploads only
   assert.equal(create[create.indexOf('--target')+1],sha);
   assert.equal(create[create.indexOf('--repo')+1],options.repo);
   assert.deepEqual(create.slice(3,5),options.files);
+  assert(create.includes('--latest'));
+  assert.equal(create[create.indexOf('--notes-file')+1],'CHANGELOG.md');
 });
 test('a retry peels an annotated tag and reuses the same source without republishing drafts',()=>{
   const calls=[];
@@ -32,8 +34,9 @@ test('a retry peels an annotated tag and reuses the same source without republis
   }});
   assert(result.reused);
   assert.equal(calls.filter(a=>a[1]==='create').length,0);
-  assert.equal(calls.at(-1)[1],'upload');
-  assert(calls.at(-1).includes('--clobber'));
+  assert.equal(calls.at(-2)[1],'upload');
+  assert(calls.at(-2).includes('--clobber'));
+  assert.deepEqual(calls.at(-1),['release','edit','v5.0.0','--repo',options.repo,'--latest']);
 });
 test('an existing tag on different code fails before publishing',()=>{
   let calls=0;

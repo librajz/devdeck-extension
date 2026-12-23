@@ -19,7 +19,7 @@ const scripts=['extension/core.js','extension/symbols.js','extension/graphics.js
   'extension/utilities.js','extension/network.js','extension/codec.js','extension/ip-panel.js','extension/codec-panel.js','extension/speed-panel.js',
   'extension/time-panel.js','extension/code-panel.js','extension/toolbox.js','tests/fixture.js','extension/newtab.js']
   .map(path=>new Script(read(path),{filename:resolve(path)}));
-async function app(t,prepare) {
+async function app(t,prepare,eventBoards=false,ready=true) {
   // jsdom never loads subresources, and the only data source is the local fixture.
   const dom=new JSDOM(read('extension/newtab.html'),{runScripts:'outside-only',url:'https://offline.invalid/',pretendToBeVisual:true});
   const win=dom.window;
@@ -34,6 +34,8 @@ async function app(t,prepare) {
   win.TextDecoder=TextDecoder;
   win.scrollTo=()=>{};
   for (const script of scripts.slice(0,-1)) script.runInContext(dom.getInternalVMContext());
+  // Keep candidate-board regression cases isolated. Event integration below uses the real planner.
+  if (!eventBoards) win.GP={...win.GP,boardPlan:input=>win.GP.plan(input)};
   prepare?.(win);
   scripts.at(-1).runInContext(dom.getInternalVMContext());
   const el=s=>{const e=doc.querySelector(s);assert.ok(e,'missing '+s);return e;};
@@ -46,8 +48,56 @@ async function app(t,prepare) {
     await wait(35);
   };
   await wait(180);
+  if (ready) await until(()=>Array.from(doc.querySelectorAll('#top-rows,#list-rows,#watch-rows')).every(e=>!e.querySelector('.skeleton')));
   return {win,el,all,click,input,submit,keys:win.GP.keys,data:win.demo.data};
 }
+test('default event boards share one static result, keep null totals, skip verification and switch locally',async t=>{
+  const {win,all,el,click}=await app(t,w=>{
+    w.demo.data[w.GP.keys.watch]=[];
+    w.demo.data[w.GP.keys.settings]={autoRefresh:false};
+    const send=w.chrome.runtime.sendMessage;
+    w.chrome.runtime.sendMessage=async m=>{
+      if (m.type!=='query' || !m.input.events) return send(m);
+      w.demo.calls.push(m.input);
+      const growth={daily:{stars:300,forks:70,partial:true},weekly:{stars:500,forks:90,partial:true},monthly:{stars:800,forks:120,partial:true}};
+      const items=Array.from({length:50},(_,i)=>({fullName:'event/repo-'+i,stars:null,forks:null,series:[],topics:[],language:'',
+        growth:Object.fromEntries(Object.entries(growth).map(([k,v])=>[k,{...v,stars:v.stars-i,forks:v.forks-i}]))}));
+      return {ok:true,value:w.GP.project({source:'events',items,ts:Date.now(),eventStatus:'ready',eventMeta:{partial:true,
+        collectedThrough:new Date().toISOString(),timeZone:'Asia/Shanghai'},eventDate:new Date(Date.now()+8*3600000).toISOString().slice(0,10)},m.input)};
+    };
+  },true);
+  await until(()=>all('#top-rows .entry').length===10);
+  assert.equal(win.demo.calls.length,1);
+  assert.equal(all('#top-rows .entry').length,10,el('#top-rows').innerHTML);
+  assert.equal(all('#list-rows .entry').length,20);
+  assert.equal(all('#top-rows .stars small').length,0);
+  assert.equal(el('#top-rows .stars .delta').dataset.source,'event-partial');
+  assert.equal(el('#top-rows .stars .delta').textContent,'≈+300');
+  assert.equal(win.demo.checks.length,0);
+  assert.match(el('.method-link').textContent,/公开事件/);
+  click('choose','weekly','.period-bar ');
+  await until(()=>all('#top-rows .stars .delta')[0]?.textContent==='≈+500');
+  assert.equal(win.demo.calls.length,2);
+  click('choose','daily','.period-bar ');
+  await until(()=>all('#top-rows .stars .delta')[0]?.textContent==='≈+300');
+  assert.equal(win.demo.calls.length,2);
+  click('detail','event/repo-0','#top-rows ');
+  assert(!el('dialog').textContent.includes('历史数据不足'));
+  assert.match(el('dialog').textContent,/OpenDigger/);
+});
+test('an unpublished event board stays collecting without candidate substitution or false zeros',async t=>{
+  const {win,all,el}=await app(t,w=>{
+    w.demo.data[w.GP.keys.watch]=[];
+    const send=w.chrome.runtime.sendMessage;
+    w.chrome.runtime.sendMessage=async m=>m.type==='query'?
+      (w.demo.calls.push(m.input),{ok:true,value:{source:'events',ts:Date.now(),items:[],eventStatus:'preparing'}}):send(m);
+  },true);
+  assert.equal(win.demo.calls.length,1);
+  assert(win.demo.calls.every(c=>c.events));
+  assert.equal(all('#top-rows .entry,#list-rows .entry').length,0);
+  assert.match(el('#top-rows').textContent,/采集中/);
+  assert.equal(all('.summary strong')[0].textContent,'—');
+});
 test('one period for all three panels, filters, remote search and out-of-order replies',async t=>{
   const {win,el,all,click,input}=await app(t);
   await until(()=>all('.entry').length===40);
@@ -380,7 +430,7 @@ test('late responses cannot replace a selected keyword or clear a draft',async t
       }
       return send(m);
     };
-  });
+  },false,false);
   click('word','AI');
   click('new-word');input('#word-input','draft');
   release();
@@ -491,16 +541,16 @@ test('release metadata checks on opening and manually, without installing code o
     w.chrome.runtime.sendMessage=async m=>{
       if(m.type!=='release') return send(m);
       checks.push(m);
-      return {ok:true,value:{status:'ok',current:'5.0.0',latest:m.force?'5.1.0':'5.0.0',
-        available:!!m.force,url:'https://github.com/librajz/gitpulse-extension/releases/tag/v5.1.0'}};
+      return {ok:true,value:{status:'ok',current:'1.0.0',latest:m.force?'1.1.0':'1.0.0',
+        available:!!m.force,url:'https://github.com/librajz/gitpulse-extension/releases/tag/v1.1.0'}};
     };
   });
   assert.equal(checks.length,1);
   click('settings');
   await until(()=>el('#release-info').textContent.includes('已是最新') && !el('[data-action=check-release]').disabled);
-  assert.match(el('#release-info').textContent,/GitPulse 5.0.0/);
+  assert.match(el('#release-info').textContent,/GitPulse 1.0.0/);
   click('check-release');
-  await until(()=>el('#release-info').textContent.includes('新版本 5.1.0'));
+  await until(()=>el('#release-info').textContent.includes('新版本 1.1.0'));
   assert(el('#bar [data-action=settings]').classList.contains('has-update'));
   assert.match(el('#bar [data-action=settings]').getAttribute('aria-label'),/有新版本/);
   assert(checks.at(-1).force);

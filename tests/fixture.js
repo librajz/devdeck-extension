@@ -57,8 +57,8 @@
   };
   globalThis.chrome ||= {};
   chrome.storage={local:storage};
-  chrome.runtime={getManifest:()=>({version:'5.0.0'}),sendMessage:async ({type,input,settings,items:requested})=>{
-    if(type==='release') return {ok:true,value:{status:'ok',current:'5.0.0',latest:'5.0.0',available:false}};
+  chrome.runtime={getManifest:()=>({version:'1.0.0'}),sendMessage:async ({type,input,settings,items:requested})=>{
+    if(type==='release') return {ok:true,value:{status:'ok',current:'1.0.0',latest:'1.0.0',available:false}};
     if(type==='settings') await storage.set({[keys.settings]:settings});
     if(type==='additions') {
       checks.push(input);
@@ -94,7 +94,8 @@
     });
     if (input.keyword && input.keyword!=='AI') items=[...items.slice(1),items[0]].filter(Boolean);
     if (input.keyword==='none') items=[];
-    const paged=input.language==='all' && !GP.plan(input).trending && (input.pageSize>=50 || (input.keyword==='AI' || input.keyword.includes(' OR '))) && input.keyword!=='none';
+    const eventPreview=location.protocol==='file:' && input.events;
+    const paged=eventPreview || input.language==='all' && !GP.plan(input).trending && (input.pageSize>=50 || (input.keyword==='AI' || input.keyword.includes(' OR '))) && input.keyword!=='none';
     if (paged) {
       if (input.page>1) items=[];
       const offset=(input.page-1)*input.pageSize;
@@ -106,6 +107,10 @@
       }
       items=items.slice(0,input.pageSize);
     }
+    if (eventPreview) return {ok:true,value:GP.project({source:'events',ts:now,more:false,eventStatus:'ready',
+      eventDate:new Date(now+8*3600000).toISOString().slice(0,10),
+      eventMeta:{partial:true,startedAt:new Date(now-5*86400000).toISOString(),collectedThrough:new Date(now-3600000).toISOString(),timeZone:'Asia/Shanghai'},
+      items:items.map(r=>({...r,stars:null,forks:null,series:[],growth:Object.fromEntries(Object.entries(r.growth).map(([p,c])=>[p,{...c,stars:Math.max(0,c.stars),forks:Math.max(0,c.forks),partial:true}]))}))},input)};
     return {ok:true,value:GP.project({source:GP.plan(input).trending?'trending':'search',items,ts:now,more:paged && input.page*input.pageSize<1000},input)};
   }};
 })();

@@ -13,7 +13,7 @@ function worker(reply) {
     remove:async keys=>[keys].flat().forEach(k=>delete data[k])
   };
   const chrome={
-    runtime:{id:'gp',getManifest:()=>({version:'5.0.0'}),getURL:p=>'chrome-extension://gp/'+p,onInstalled:event('install'),onStartup:event('start'),onMessage:event('message')},
+    runtime:{id:'gp',getManifest:()=>({version:'1.0.0'}),getURL:p=>'chrome-extension://gp/'+p,onInstalled:event('install'),onStartup:event('start'),onMessage:event('message')},
     storage:{local},
     action:{onClicked:event('click')},tabs:{create:o=>tabs.push(o.url)},
     alarms:{get:async name=>alarms.find(a=>a.name===name),clear:async()=>{alarms.length=0;},
@@ -35,7 +35,7 @@ test('packaged manifest links local scripts, CSS and all raster icons',()=>{
   const manifest=JSON.parse(readFileSync('extension/manifest.json'));
   assert.equal(manifest.manifest_version,3);
   assert.deepEqual(manifest.permissions,['storage','alarms']);
-  assert.deepEqual(manifest.host_permissions,['https://api.github.com/*','https://github.com/*','https://ipwho.is/*','https://my.ippure.com/*','https://speed.cloudflare.com/*']);
+  assert.deepEqual(manifest.host_permissions,['https://api.github.com/*','https://github.com/*','https://raw.githubusercontent.com/librajz/gitpulse-extension/*','https://ipwho.is/*','https://my.ippure.com/*','https://speed.cloudflare.com/*']);
   assert(!manifest.optional_permissions && !manifest.optional_host_permissions && !manifest.content_scripts);
   assert.match(manifest.content_security_policy.extension_pages,/frame-src 'none'/);
   assert.doesNotMatch(JSON.stringify(manifest),/nativeMessaging|ip\.cn|ipip\.net|<all_urls>/);
@@ -180,4 +180,22 @@ test('GitHub search and per-metric verification work together without mutating s
   assert.equal(data[gp.plan(input).key].items[0].growth.daily.forks,5);
   await message(measured);
   assert.equal(requests.length,3);
+});
+
+test('static event messages share one anonymous result and never create local repository snapshots',async()=>{
+  const now=Date.now();
+  const body={schema:1,coverage:'observed-public-events',globalComplete:false,timeZone:'Asia/Shanghai',
+    generatedAt:new Date(now).toISOString(),startedAt:new Date(now-600000).toISOString(),
+    collectedThrough:new Date(now).toISOString(),ingestedHours:1,minuteGapHours:[],
+    periods:Object.fromEntries(['daily','weekly','monthly'].map(p=>[p,{start:new Date(now-3600000).toISOString(),
+      partial:true,stars:[['1','public/observed',3,1]],forks:[['1','public/observed',3,1]]}]))};
+  body.periods.daily.start=new Date(Date.parse(new Date(now+8*3600000).toISOString().slice(0,10)+'T00:00:00+08:00')).toISOString();
+  const w=worker(url=>{assert.equal(url,'https://raw.githubusercontent.com/librajz/gitpulse-extension/rankings/snapshot.json');return Response.json(body);});
+  const input={events:true,period:'daily',metric:'stars',limit:50};
+  const [a,b]=await Promise.all([w.message({type:'query',input}),w.message({type:'query',input:{...input,metric:'forks'}})]);
+  assert(a.ok && b.ok);assert.equal(a.value.items[0].delta,3);assert.equal(b.value.items[0].delta,1);
+  assert.equal(w.requests.length,1);assert(!w.requests[0].headers?.Authorization);
+  await w.message({type:'additions',input,items:a.value.items});
+  assert.equal(w.requests.length,1);assert(!w.data[w.keys.live]);assert(!w.data[w.keys.totals]);
+  assert.equal(Object.keys(w.data).length,1);
 });

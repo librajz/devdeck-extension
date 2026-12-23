@@ -1,0 +1,89 @@
+'use strict';
+
+// One static snapshot, six locally selectable boards. Never falls back to candidate search.
+globalThis.GitRankings = (() => {
+  const url='https://raw.githubusercontent.com/librajz/gitpulse-extension/rankings/snapshot.json';
+  const key=['gitpulse','rankings','v1'].join('.');
+  const maxBytes=2*1024*1024;
+  const sourceDay=ms=>new Date(ms+8*3600000).toISOString().slice(0,10);
+  const stamp=s=>typeof s==='string' && s.endsWith('Z')?Date.parse(s):NaN;
+  function validate(body,now) {
+    if (body?.schema!==1 || body.coverage!=='observed-public-events' || body.globalComplete!==false ||
+        body.timeZone!=='Asia/Shanghai' || !Number.isFinite(stamp(body.startedAt)) ||
+        !Number.isFinite(stamp(body.generatedAt)) || stamp(body.generatedAt)>now+300000 ||
+        !Number.isInteger(body.ingestedHours) || body.ingestedHours<0 ||
+        body.collectedThrough!==null && !Number.isFinite(stamp(body.collectedThrough)))
+      throw Object.assign(Error('format'),{code:'format'});
+    for (const period of ['daily','weekly','monthly']) {
+      const entry=body.periods?.[period];
+      if (!Number.isFinite(stamp(entry?.start)) || typeof entry.partial!=='boolean') throw {code:'format'};
+      for (const metric of ['stars','forks']) {
+        const rows=entry[metric];
+        if (!Array.isArray(rows) || rows.length>1000) throw {code:'format'};
+        const names=new Set();
+        let previous=Infinity;
+        for (const row of rows) {
+          if (!Array.isArray(row) || row.length!==4 || !GP.validName(row[1]) || names.has(row[1]) ||
+              ![row[2],row[3]].every(n=>Number.isSafeInteger(n) && n>=0)) throw {code:'format'};
+          const amount=row[metric==='stars'?2:3];
+          if (!amount || amount>previous) throw {code:'format'};
+          previous=amount;names.add(row[1]);
+        }
+      }
+    }
+    return body;
+  }
+  function create({storage,request,clock=Date.now,timeout=10000}) {
+    let pending,memory;
+    async function load(force) {
+      const now=clock();
+      memory ||= (await storage.get(key))[key];
+      const valid=memory && Number.isFinite(memory.at) && memory.at<=now && now-memory.at<86400000;
+      if (valid && now-memory.at<(memory.failed?300000:force?60000:1800000)) {
+        if (memory.failed && !memory.body) throw {code:memory.warning};
+        return memory;
+      }
+      const previous=memory;
+      const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),timeout);
+      try {
+        const response=await request(url,{signal:controller.signal,cache:'no-cache',credentials:'omit',referrerPolicy:'no-referrer'});
+        if (response.status===404) memory={at:now,body:null};
+        else {
+          if (!response.ok) throw {code:response.status===429?'rate':'network'};
+          if (Number(response.headers.get('content-length'))>maxBytes) throw {code:'format'};
+          const text=await response.text();
+          if (text.length>maxBytes) throw {code:'format'};
+          memory={at:now,body:validate(JSON.parse(text),now)};
+        }
+        await storage.set({[key]:memory});
+        return memory;
+      } catch (error) {
+        memory={at:now,body:valid?previous.body:null,failed:true,stale:true,warning:error.code||'network'};
+        try {await storage.set({[key]:memory});} catch {}
+        if (memory.body) return memory;
+        throw Object.assign(Error(memory.warning),{code:memory.warning});
+      } finally {clearTimeout(timer);}
+    }
+    async function query(input,force=false) {
+      if (!['daily','weekly','monthly'].includes(input.period) || !GP.metrics.includes(input.metric)) throw {code:'query'};
+      if (!pending) pending=load(!!force).finally(()=>{pending=null;});
+      const saved=await pending,body=saved.body,now=clock(),today=sourceDay(now);
+      const current=body && sourceDay(stamp(body.periods.daily.start))===today;
+      const period=current && body.periods[input.period];
+      const ready=period && body.collectedThrough && stamp(body.collectedThrough)>stamp(period.start);
+      const limit=Math.min(1000,Math.max(1,Number(input.limit)||50));
+      const items=ready?period[input.metric].slice(0,limit).map(([id,fullName,stars,forks],candidate)=>({
+        id,fullName,stars:null,forks:null,description:'',language:'',topics:[],series:[],candidate,
+        growth:{[input.period]:{stars,forks,partial:period.partial}}
+      })):[];
+      return GP.project({source:'events',ts:now,items,more:false,eventDate:today,
+        eventStatus:ready?'ready':'preparing',eventMeta:body?{startedAt:body.startedAt,
+          collectedThrough:body.collectedThrough,timeZone:body.timeZone,globalComplete:false,
+          partial:!period || period.partial,minuteGapHours:body.minuteGapHours||[]}:null,
+        stale:!!saved.stale,warning:saved.warning},input,now);
+    }
+    async function clear() {memory=null;await storage.remove(key);}
+    return {query,clear};
+  }
+  return {create,validate,url,key,sourceDay};
+})();

@@ -35,6 +35,13 @@ test('release checks deduplicate, cache one record and send no credentials',asyn
   assert.equal(Object.keys(a.data).length,1);
   a.advance(86400001);await a.service.check();assert.equal(a.calls,3);
 });
+test('1.0 release sequence discards the legacy preview cache without adding another stored record',async()=>{
+  const a=setup(()=>Response.json({tag_name:'v1.0.0',html_url:'https://github.com/librajz/gitpulse-extension/releases/tag/v1.0.0'}),{current:'1.0.0'});
+  a.data['gitpulse.releases.v1']={repo:'librajz/gitpulse-extension',at:100000000,status:'ok',latest:'5.0.0'};
+  const result=await a.service.check();
+  assert.equal(a.calls,1);assert.equal(result.latest,'1.0.0');assert(!result.available);
+  assert.equal(Object.keys(a.data).length,1);assert.equal(a.data['gitpulse.releases.v1'].schema,2);
+});
 test('no release and current versions are valid states, not installation attempts',async()=>{
   const a=setup(()=>new Response('',{status:404}));
   const x=await a.service.check();assert.equal(x.status,'unpublished');assert(!x.available);

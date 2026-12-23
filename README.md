@@ -1,55 +1,56 @@
 # GitPulse
 
-本地 Chrome 新标签页扩展，提供 GitHub 数据看板、分类、收藏、关键词与开发者工具。
+轻量 Chrome 新标签页，集中查看公开事件榜、关键词、应用分类和收藏，内置开发者常用工具。
 
-## 安装
+[下载安装包](https://github.com/librajz/gitpulse-extension/releases/latest) · [版本变更](CHANGELOG.md) · [数据采集](docs/EVENTS-COLLECTION.md) · [隐私说明](docs/PRIVACY.md)
 
-从 Releases 下载扩展包，解压到固定目录。在 Chrome 的 chrome://extensions/ 开启开发者模式，选择“加载已解压的扩展程序”，选中包含 manifest.json 的目录。也可直接加载本仓库的 extension 目录。
+![GitPulse 总览](docs/images/overview.png)
 
-更新时保留原目录和扩展条目，覆盖文件后重新加载。收藏、关键词和设置保留，无需迁移。设置中支持版本检查与 Release 入口。已解压安装不能自动覆盖本地文件，商店分发与自动更新准备见[发布说明](docs/PUBLISHING.md)。
+截图使用离线示例数据，展示界面，不代表当前真实排名。
 
-## GitHub Token
+## 安装与更新
 
-可选。在设置 → 数据 → GitHub Token 旁点击“获取方法”。
+下载 Release ZIP，解压到固定目录。在 Chrome 的 `chrome://extensions/` 开启开发者模式，点击“加载已解压的扩展程序”，选择含 `manifest.json` 的目录。源码用户也可直接加载 `extension/`。
 
-1. 打开 [Fine-grained token 创建页](https://github.com/settings/personal-access-tokens/new?name=GitPulse&expires_in=30)。
-2. 名称填写 GitPulse，设置有效期，Resource owner 选择自己。
-3. Repository access 选择 Public repositories，无需私有仓库或写入权限。
-4. Generate token，复制进插件并保存。
+更新时覆盖原目录并重新加载原扩展条目，保留收藏与设置。设置中可检查版本；已解压安装仍需手动替换文件。正式版本从 **1.0.0** 开始，早期开发预览版的首次迁移也使用上述方式。
 
-Token 只存本地、只发给 GitHub API。留空保存会保留已有 Token。不要分享。它提高配额，不能保证搜索完整。
+## 功能
 
-## 数据口径
+- 热门榜和总览默认读取维护者 Actions 生成的静态事件结果，切换周期与 Star/Fork 复用一份数据。
+- 关键词默认合并查询，原位添加和删除。应用分类在页内管理，收藏不预建文件夹。
+- IP、时间、二维码、JSON、测速及 Base64 工具。文本转换在本地完成，工具资源按需加载。
 
-当前安装包中的 GitHub 榜单仍标记候选范围，不能保证全站日、周、月增量完整。当前没有启用宣称全站完整的事件榜，详见[事件核验与成本](docs/EVENTS-ACTIONS.md)。
+| JSON 工具箱 | 二维码 |
+| --- | --- |
+| ![JSON 工具箱](docs/images/json.png) | ![二维码样式](docs/images/qr.png) |
 
-真实 GitHub 时间记录、快照净变化和 Trending 有独立来源标记，缺少数据不当作 0。自然日、本周和本月按本地时区边界计算。
+![设置](docs/images/settings.png)
 
-## 工具与隐私
+## 数据与轻量化
 
-IP、时间、二维码、JSON、网速和 Base64 工具共用固定尺寸窗口。文本、文件与工具记录不持久化。IP 和测速使用必要外部服务，详见[隐私说明](docs/PRIVACY.md)。
+事件从[启用时间](events/config.json)开始累积，不下载启用前的归档。日、周、月采用 UTC+8 的自然周期；启用时尚未采满的周期标记为部分周期。按已采集事件覆盖的全部仓库聚合后排序，没有累计 Star/Fork 下限。
+
+上游公开 Events API 可能漏采，**公开事件榜不承诺 GitHub 全站完整**。新增动作不扣取消 Star 或删除 Fork。事件榜不拿候选快照补齐，尚无事件时显示“采集中”。关键词、语言或分类筛选、应用页保留 GitHub 候选查询；总榜使用 GitHub 累计值。
+
+Actions 流式读取新归档，不保留原始文件或用户资料。计数和去重状态滚动保留 32 天，覆盖 31 天月份。单份状态上限 1 GiB，静态 JSON 上限 2 MiB；缓存保留最近两份及本轮检查点。预算不足或检查点丢失时停止发布，保留旧结果，不切换付费资源。插件只缓存一份静态结果，默认 30 分钟复用；不下载原始事件或数据库。详见[采集与资源边界](docs/EVENTS-COLLECTION.md)。
+
+## 可选 GitHub Token
+
+静态事件榜无需 Token。关键词、应用和累计查询可在“设置 → 数据 → GitHub Token → 获取方法”查看配置步骤。
+
+在 [GitHub 创建 Fine-grained token](https://github.com/settings/personal-access-tokens/new?name=GitPulse&expires_in=30)，选择 Public repositories，无需私有仓库或写入权限。Token 只存本地、只发给 GitHub API，提高配额，不保证搜索完整。
 
 ## 开发与发布
 
-需要 Node.js 22 以上、Python 3.11 以上。
+需要 Node.js 22+、Python 3.11+。
 
 ```sh
 npm ci --ignore-scripts
 npm test
 python3 -m unittest discover -s tests -p '*_test.py'
-python3 tools/package-extension.py
+python3 tools/package-extension.py --tag v1.0.0
 ```
 
-运行包内已包含控件和二维码依赖。仅在修改这些组件时安装可选编译依赖，再运行对应构建脚本。
+在 GitHub Actions 中运行 **Publish extension release**，标签需与 manifest 版本一致。组件代码已随扩展打包，无远程脚本。更多说明见[发布流程](docs/PUBLISHING.md)。
 
-```sh
-npm install --no-save --ignore-scripts react@18.3.1 react-dom@18.3.1 @radix-ui/react-select@2.2.6 esbuild@0.27.3 qrcode@1.5.4 qrcode-reader@1.0.4 fflate@0.7.4
-npm run build:controls
-npm run build:qr
-```
-
-遵循相应依赖许可证。发布标签必须与 manifest 版本一致，Release 工作流会先验证再打包。第三方 Actions 已固定到核对过的提交。
-
-也可从 GitHub Actions → Publish extension release → Run workflow 手动发布，输入与 manifest 对应的标签。
-
-本仓库不包含开发机历史、测试截图、实网 IP、浏览器数据或维护者 Token。所有演示与测试数据均为合成样本。自有源码的开源许可证尚待维护者选择，第三方依赖保留各自许可证。
+仓库不包含开发机历史、个人路径、真实 IP、Token 或浏览器数据。界面与功能测试使用合成数据；公开源核验仅保留汇总。第三方依赖保留许可证，自有代码的开源许可证待维护者选择。

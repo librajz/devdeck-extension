@@ -1,10 +1,11 @@
 'use strict';
-importScripts('core.js','data.js','direct.js','updates.js');
+importScripts('core.js','data.js','direct.js','updates.js','rankings.js');
 
 const storage = chrome.storage.local;
 const request = GitData.queue({storage,request:fetch});
 const service = GitData.create({storage,request});
 const additions = GitDirect.create({storage,request});
+const rankings = GitRankings.create({storage,request:fetch});
 const updates = GitUpdates.create({storage,request,current:chrome.runtime.getManifest().version});
 const alarm = 'gitpulse-snapshot';
 const {keys} = GP;
@@ -38,15 +39,15 @@ chrome.action.onClicked.addListener(() => chrome.tabs.create({url:chrome.runtime
 async function handle(message) {
   switch (message.type) {
     case 'release': return updates.check(!!message.force);
-    case 'query': return service.query(message.input,!!message.force);
+    case 'query': return message.input?.events ? rankings.query(message.input,!!message.force) : service.query(message.input,!!message.force);
     case 'additions': {
       const {input,items,force}=message;
-      if (!Array.isArray(items) || input.period==='all') return;
+      if (!Array.isArray(items) || input.events || input.period==='all') return;
       const result=await additions.query({items},input,!!force);
       return {ts:result.ts,warning:result.warning,until:result.until,
         items:result.items.map(({fullName,growth})=>({fullName,counts:growth[input.period]}))};
     }
-    case 'clear': await additions.clear();return service.clear();
+    case 'clear': await rankings.clear();await additions.clear();return service.clear();
     case 'settings': {
       const old = await storage.get(keys.settings);
       const settings = GP.state({[keys.settings]:message.settings}).settings;
