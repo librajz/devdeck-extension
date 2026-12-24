@@ -49,7 +49,7 @@ globalThis.GitRankings = (() => {
     return body;
   }
   function create({storage,request,clock=Date.now,timeout=10000}) {
-    let pending,memory,search;
+    let pending,memory,search,catalogRetryUntil=0;
     async function load(force) {
       const now=clock();
       memory ||= (await storage.get(key))[key];
@@ -74,13 +74,14 @@ globalThis.GitRankings = (() => {
         await storage.set({[key]:memory});
         return memory;
       } catch (error) {
-        memory={format:2,at:now,body:valid?previous.body:null,failed:true,stale:true,warning:error.code||'network'};
+        memory={format:2,at:now,body:valid?previous.body:null,watch:valid?previous.watch:undefined,
+          failed:true,stale:true,warning:error.code||'network'};
         try {await storage.set({[key]:memory});} catch {}
         if (memory.body) return memory;
         throw Object.assign(Error(memory.warning),{code:memory.warning});
       } finally {clearTimeout(timer);}
     }
-    async function query(input,force=false) {
+    async function query(input,force=false,retried=false) {
       if (!['daily','weekly','monthly'].includes(input.period) || !GP.metrics.includes(input.metric)) throw {code:'query'};
       if (!pending) pending=load(!!force).finally(()=>{pending=null;});
       const saved=await pending,body=saved.body,now=clock(),today=sourceDay(now);
@@ -94,7 +95,19 @@ globalThis.GitRankings = (() => {
       const keyword=Array.isArray(input.terms);
       if(ready && keyword){
         search ||= GitEventSearch.create({request});
-        const cache=await search.query(body,input,memory.watch);
+        let cache;
+        try {cache=await search.query(body,input,memory.watch);}
+        catch(error){
+          if(error.code!=='catalog-changed' || retried)throw error;
+          // A publication can replace content-addressed files while an older manifest is cached.
+          // Discard that scan and reload once. Never rank the successfully downloaded subset.
+          if(memory.body===body && !pending){
+            if(clock()<catalogRetryUntil)throw error;
+            catalogRetryUntil=clock()+60000;
+            memory={...memory,at:clock()-1800001};
+          }
+          return query(input,false,true);
+        }
         if(cache!==memory.watch){
           const next={...memory,watch:cache};
           if(new TextEncoder().encode(JSON.stringify(next)).length<maxBytes){memory=next;await storage.set({[key]:memory});}

@@ -83,3 +83,26 @@ test('concurrent period and metric queries coalesce the same catalog scan',async
  assert.equal(await service.query(f.body,input,a),a);
  await assert.rejects(service.query(f.body,{terms:['AI'],selected:'missing'}));
 });
+test('a replaced catalog reloads its manifest once and never ranks a downloaded subset',async()=>{
+ const first=fixture(),next=fixture(rows.map(r=>[r[0],r[1],r[2]+' updated',...r.slice(3)]));
+ let calls=0,manifests=0;const data={};
+ const service=GitRankings.create({clock:()=>now,storage:{get:async()=>data,set:async v=>Object.assign(data,v),remove:async()=>{}},
+  request:async url=>{
+   calls++;
+   if(url.endsWith('snapshot.json'))return Response.json(++manifests===1?first.body:next.body);
+   return url.includes(first.body.search.revision)?new Response('',{status:404}):new Response(next.bytes);
+  }});
+ const r=await service.query({period:'daily',metric:'stars',terms:['AI'],limit:10});
+ assert.equal(r.items[0].fullName,'small/engine');
+ assert.equal(manifests,2);assert.equal(calls,4);assert.equal(Object.keys(data).length,1);
+});
+test('a failed manifest refresh retains previously computed keyword rankings without downloading shards',async()=>{
+ const f=fixture(),data={};let time=now,fail=false,calls=0;
+ const service=GitRankings.create({clock:()=>time,storage:{get:async()=>data,set:async v=>Object.assign(data,v),remove:async()=>{}},
+  request:async url=>{calls++;if(fail)throw {code:'network'};return url.endsWith('.gz')?new Response(f.bytes):Response.json(f.body);}});
+ const input={period:'daily',metric:'stars',terms:['AI'],limit:10};
+ const first=await service.query(input);time+=60001;fail=true;
+ const cached=await service.query(input,true);
+ assert.equal(cached.items[0].delta,first.items[0].delta);assert(cached.stale);
+ assert.equal(cached.warning,'network');assert.equal(calls,3);
+});

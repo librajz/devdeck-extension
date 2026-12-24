@@ -40,7 +40,7 @@ globalThis.GitEventSearch = (() => {
           !Number.isInteger(entry.decodedBytes) || entry.decodedBytes<2 || entry.decodedBytes>1048576 ||
           !Number.isInteger(entry.rows) || entry.rows<1)throw {code:'format'};
         const response=await request(prefix+entry.file,{signal:controller.signal,credentials:'omit',cache:'no-store',referrerPolicy:'no-referrer'});
-        if(!response.ok)throw {code:'network'};
+        if(!response.ok)throw {code:response.status===404?'catalog-changed':'network'};
         if(Number(response.headers.get('content-length'))>entry.bytes)throw {code:'format'};
         const source=response.body.getReader(),compressed=[];let compressedSize=0;
         try{

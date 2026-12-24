@@ -79,6 +79,7 @@
       'events-lag':t('事件榜采集延迟，请稍后刷新','Event feed delayed. Refresh later'),
       'catalog-pending':t('关键词索引生成中，请稍后刷新','Keyword index is being prepared. Refresh later'),
       'catalog-budget':t('关键词索引超出免费资源预算','Keyword index exceeds its free resource budget'),
+      'catalog-changed':t('索引已更新，请刷新','The index changed. Refresh to retry'),
       incomplete:t('部分新增记录无法查全，已按可用快照补充','Incomplete timestamps. Available snapshots were used.'),
       changed:t('设置已更新，请重试','Settings changed. Retry')
     })[code] || t('暂时无法获取数据','Unable to load data');
