@@ -74,7 +74,7 @@ globalThis.GitDirect=(()=>{
     return 'query GitPulseAdditions{'+fields.join(' ')+'}';
   }
   function create({storage,request,clock=Date.now,timeout=6200}) {
-    const pending=new Map();
+    const pending=GPRuntime.flights(()=>pageCache.clear());
     const publicPages=new Map(),pageCache=new Map(),waiters=[];
     let active=0;
     let generation=0,serial=Promise.resolve();
@@ -231,7 +231,7 @@ globalThis.GitDirect=(()=>{
     }
     async function run(base,spec,force,version) {
       const saved=await storage.get([GP.keys.settings,cacheKey]);
-      const settings=GP.state(saved).settings;
+      const settings=GP.normalize(saved[GP.keys.settings] || {});
       const now=clock(),date=GP.day(now);
       const cache=saved[cacheKey]?.date===date?saved[cacheKey].rows:{};
       const job={version,period:spec.period,token:settings.githubToken,deadline:now+18000};
@@ -305,14 +305,7 @@ globalThis.GitDirect=(()=>{
       const {spec,key}=GP.plan(input);
       if (spec.period==='all') return Promise.resolve(base);
       const id=key+spec.period+JSON.stringify(base.items.map(r=>r.fullName));
-      if (!pending.has(id)) {
-        const promise=run(base,spec,force,generation).finally(()=>{
-          if (pending.get(id)===promise) pending.delete(id);
-          if (!pending.size) pageCache.clear();
-        });
-        pending.set(id,promise);
-      }
-      return pending.get(id);
+      return pending.run(id,()=>run(base,spec,force,generation));
     }
     function clear() {
       generation++;

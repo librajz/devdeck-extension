@@ -1,5 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import '../extension/runtime.js';
+import '../extension/config.js';
 import '../extension/core.js';
 import '../extension/rankings.js';
 const now=Date.parse('2026-12-24T08:00:00Z');
@@ -18,6 +20,23 @@ function harness(reply=()=>Response.json(body()),options={}){
   return {service,data,requests,get calls(){return calls;},tick:n=>time+=n};
 }
 const spec={period:'daily',metric:'stars',limit:50};
+test('clearing a pending event snapshot cannot repopulate or evict the replacement',async()=>{
+  const gate=Promise.withResolvers(), started=Promise.withResolvers();
+  const h=harness(()=>{
+    if (h.calls>1) return Response.json(body());
+    started.resolve();
+    return gate.promise;
+  });
+  const first=h.service.query(spec);
+  await started.promise;
+  await h.service.clear();
+  assert.equal((await h.service.query(spec)).items[0].delta,7);
+  gate.resolve(new Response(null,{status:404}));
+  await assert.rejects(first,{code:'changed'});
+  assert.equal((await h.service.query(spec)).items[0].delta,7);
+  assert(h.data[GitRankings.key].body);
+  assert.equal(h.calls,2);
+});
 test('event planning is separate from search and filters, shares top/list and respects the configured count',()=>{
   const top=GP.boardPlan({area:'top',count:53});
   const list=GP.boardPlan({area:'list',count:53});

@@ -1,14 +1,13 @@
 'use strict';
 
 globalThis.GPNetwork=(()=>{
-  const {address}=GPTools;
   const speedURL='https://speed.cloudflare.com';
 
   const reputation='https://my.ippure.com';
   const opts={credentials:'omit',cache:'no-store',redirect:'error',referrerPolicy:'no-referrer'};
   function quality(data,language='zh-CN') {
     if (typeof data?.ip!=='string') return null;
-    const found=address(data.ip);
+    const found=GPTools.address(data.ip);
     if (found?.kind!=='public') return null;
     const valid=found.version===4 && Number.isFinite(data.fraudScore) && data.fraudScore>=0 && data.fraudScore<=100;
     return {ip:found.ip,version:found.version,score:valid?data.fraudScore:null,
@@ -40,7 +39,7 @@ globalThis.GPNetwork=(()=>{
         peer.onicecandidate=({candidate})=>{
           if (!candidate) return finish();
           if (candidate.type!=='srflx' || typeof candidate.address!=='string') return;
-          const found=address(candidate.address);
+          const found=GPTools.address(candidate.address);
           if (found?.kind!=='public') return;
           if (found.version===6) {ipv6??=found;return;}
           result=found;

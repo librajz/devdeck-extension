@@ -44,12 +44,18 @@
     // Never start WebRTC or make a request in the local preview.
     demo.localIP='8.8.8.8';
     demo.exitIP='1.1.1.1';
-    GPNetwork.stun=async()=>demo.localIP?GPTools.address(demo.localIP):null;
-    GPTools.lookup=async ip=>({...GPTools.address(ip),location:'中国 · 上海市',isp:'示例宽带 · 离线模拟',
-      asn:'AS64513',zone:'Asia/Shanghai'});
-    GPNetwork.exitIP=async()=>demo.exitIP?GPNetwork.quality({ip:demo.exitIP,asOrganization:'示例网络 · 离线模拟',
-      countryCode:'CN',region:'浙江省',city:'杭州市',asn:64512,timezone:'Asia/Shanghai',
-      fraudScore:12,isResidential:false,isBroadcast:false}):null;
+    function mockNetwork() {
+      if (!globalThis.GPNetwork || !globalThis.GPTools) return;
+      document.removeEventListener('load',mockNetwork,true);
+      GPNetwork.stun=async()=>demo.localIP?GPTools.address(demo.localIP):null;
+      GPTools.lookup=async ip=>({...GPTools.address(ip),location:'中国 · 上海市',isp:'示例宽带 · 离线模拟',
+        asn:'AS64513',zone:'Asia/Shanghai'});
+      GPNetwork.exitIP=async()=>demo.exitIP?GPNetwork.quality({ip:demo.exitIP,asOrganization:'示例网络 · 离线模拟',
+        countryCode:'CN',region:'浙江省',city:'杭州市',asn:64512,timezone:'Asia/Shanghai',
+        fraudScore:12,isResidential:false,isBroadcast:false}):null;
+    }
+    document.addEventListener('load',mockNetwork,true);
+    mockNetwork();
   }
   const storage={
     get:async keys=>structuredClone(Object.fromEntries([keys].flat().map(k=>[k,data[k]]))),

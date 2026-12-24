@@ -45,7 +45,10 @@ test('packaged manifest links local scripts, CSS and all raster icons',()=>{
   const page=manifest.chrome_url_overrides.newtab;
   const html=readFileSync('extension/'+page,'utf8');
   const files=[...html.matchAll(/(?:src|href)="(.+?)"/g)].map(m=>m[1]);
-  const lazy=['controls.js','qr-code.js'];
+  const lazy=['controls.js','qr-code.js','utilities.js','network.js','codec.js','ip-panel.js',
+    'codec-panel.js','speed-panel.js','time-panel.js','code-panel.js'];
+  const declared=Array.from(readFileSync('extension/toolbox.js','utf8').matchAll(/bundle\('([^']+)'/g),m=>m[1]);
+  assert.deepEqual(declared.sort(),[...lazy].sort());
   assert(!lazy.some(file=>files.includes(file)));
   for(const file of [page,manifest.background.service_worker,...files,...lazy,...Object.values(manifest.icons)]) {
     assert(existsSync('extension/'+file),file);
@@ -182,6 +185,15 @@ test('GitHub search and per-metric verification work together without mutating s
   assert.equal(requests.length,3);
 });
 
+test('unknown and mismatched data sources fail before issuing requests',async()=>{
+  const w=worker();
+  for (const [source,events,code] of [['github',true,'query'],['events',false,'query'],['unregistered',false,'unsupported']]) {
+    const response=await w.message({type:'query',source,input:{events}});
+    assert(!response.ok);
+    assert.equal(response.code,code);
+  }
+  assert.equal(w.requests.length,0);
+});
 test('static event messages share one anonymous result and never create local repository snapshots',async()=>{
   const now=Date.now();
   const body={schema:1,coverage:'observed-public-events',globalComplete:false,timeZone:'Asia/Shanghai',
@@ -192,10 +204,11 @@ test('static event messages share one anonymous result and never create local re
   body.periods.daily.start=new Date(Date.parse(new Date(now+8*3600000).toISOString().slice(0,10)+'T00:00:00+08:00')).toISOString();
   const w=worker(url=>{assert.equal(url,'https://raw.githubusercontent.com/librajz/gitpulse-extension/rankings/snapshot.json');return Response.json(body);});
   const input={events:true,period:'daily',metric:'stars',limit:50};
-  const [a,b]=await Promise.all([w.message({type:'query',input}),w.message({type:'query',input:{...input,metric:'forks'}})]);
+  w.data[w.keys.settings]={githubToken:'mock-credential'};
+  const [a,b]=await Promise.all([w.message({type:'query',input}),w.message({type:'query',source:'events',input:{...input,metric:'forks'}})]);
   assert(a.ok && b.ok);assert.equal(a.value.items[0].delta,3);assert.equal(b.value.items[0].delta,1);
   assert.equal(w.requests.length,1);assert(!w.requests[0].headers?.Authorization);
   await w.message({type:'additions',input,items:a.value.items});
   assert.equal(w.requests.length,1);assert(!w.data[w.keys.live]);assert(!w.data[w.keys.totals]);
-  assert.equal(Object.keys(w.data).length,1);
+  assert.equal(Object.keys(w.data).length,2);
 });

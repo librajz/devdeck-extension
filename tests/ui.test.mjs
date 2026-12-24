@@ -15,9 +15,9 @@ async function until(predicate) {
     await wait(25);
   }
 }
-const scripts=['extension/core.js','extension/symbols.js','extension/graphics.js','extension/controls.js','extension/qr-code.js',
+const scripts=['extension/runtime.js','extension/config.js','extension/core.js','extension/symbols.js','extension/graphics.js','extension/controls.js','extension/qr-code.js',
   'extension/utilities.js','extension/network.js','extension/codec.js','extension/ip-panel.js','extension/codec-panel.js','extension/speed-panel.js',
-  'extension/time-panel.js','extension/code-panel.js','extension/toolbox.js','tests/fixture.js','extension/newtab.js']
+  'extension/time-panel.js','extension/code-panel.js','extension/toolbox.js','extension/boards.js','tests/fixture.js','extension/newtab.js']
   .map(path=>new Script(read(path),{filename:resolve(path)}));
 async function app(t,prepare,eventBoards=false,ready=true) {
   // jsdom never loads subresources, and the only data source is the local fixture.
@@ -1265,6 +1265,37 @@ test('live clock, independent zones, paused clock, batch errors and TXT output',
   assert.equal(name,'GitPulse-Time.txt');
   op('single');
   assert.equal(el('#timestamp').value,'0');
+});
+test('a tool initialization failure can be retried without losing other drafts',async t=>{
+  const {win,el,click,input}=await app(t);
+  const real=win.GPTimePanel;
+  click('utility','json');
+  input('.source','{"ok":true}');
+  win.GPTimePanel=()=>{throw new Error('mock failure');};
+  el('[data-op=time]').click();
+  assert.match(el('.tool-body>button').textContent,/重试/);
+  win.GPTimePanel=real;
+  el('.tool-body>button').click();
+  assert(el('.time-panel .clock-line'));
+  el('[data-op=json]').click();
+  assert.equal(el('.source').value,'{"ok":true}');
+});
+test('lazy codec tools share both loads and ignore a completion after close',async t=>{
+  const {win,el,click,all}=await app(t);
+  const {GPCodec,GPCodecPanel}=win;
+  win.GPCodec=win.GPCodecPanel=undefined;
+  click('utility','json');
+  el('[data-op=base64]').click();
+  assert.equal(all('script:not([defer])').length,2);
+  const dialog=el('dialog');
+  dialog.close();
+  dialog.dispatchEvent(new win.Event('close'));
+  win.GPCodec=GPCodec;win.GPCodecPanel=GPCodecPanel;
+  for(const script of all('script:not([defer])')) script.onload();
+  await wait(10);
+  assert.equal(all('.json-panel,.base64-panel,script:not([defer])').length,0);
+  click('utility','base64');
+  assert(el('.base64-panel .source'));
 });
 test('bundled controls load once and late QR loads do not replace another tool',async t=>{
   const {win,el,click,all}=await app(t);

@@ -3,23 +3,45 @@
 globalThis.GPToolbox=(()=>{
   const {icon,esc}=Graphic;
   // Resolve only bundled files relative to this script, including in the offline preview.
-  function bundle(file,ready) {
+  const loading=GPRuntime.flights();
+  function bundle(file,symbol) {
     const src=new URL(file,document.currentScript?.src || document.URL).href;
-    let loading;
-    return ()=>loading??=new Promise((resolve,reject)=>{
-      const script=document.createElement('script');
-      script.src=src;
-      script.onload=script.onerror=()=>{
-        script.remove();
-        if (ready()) return resolve();
-        loading=null;
-        reject(Error('bundle'));
-      };
-      document.head.append(script);
-    });
+    const ready=()=>!!globalThis[symbol];
+    function load() {
+      if (ready()) return Promise.resolve();
+      return loading.run(src,()=>new Promise((resolve,reject)=>{
+        const script=document.createElement('script');
+        script.src=src;
+        script.onload=script.onerror=()=>{
+          script.remove();
+          if (ready()) resolve();
+          else reject(Error('bundle'));
+        };
+        document.head.append(script);
+      }));
+    }
+    return {ready,load,symbol};
   }
-  const controls=bundle('controls.js',()=>globalThis.GPPicker);
-  const qr=bundle('qr-code.js',()=>globalThis.GPQR);
+  const controls=bundle('controls.js','GPPicker');
+  const utilities=bundle('utilities.js','GPTools');
+  const network=bundle('network.js','GPNetwork');
+  const qr=bundle('qr-code.js','GPQR');
+  const codec=bundle('codec.js','GPCodec');
+  const codecPanel=bundle('codec-panel.js','GPCodecPanel');
+  const tools=GPRuntime.registry([
+    {id:'ip',icon:'globe',label:['IP 查询','IP'],title:['IP 查询','IP lookup'],
+      needs:[utilities,network],panel:bundle('ip-panel.js','GPIPPanel')},
+    {id:'time',icon:'clock-3',label:['时间转换','Time'],title:['时间转换','Time converter'],
+      needs:[utilities,controls],panel:bundle('time-panel.js','GPTimePanel')},
+    {id:'qr',icon:'qr-code',label:['二维码','QR code'],
+      needs:[utilities,controls,qr],panel:bundle('code-panel.js','GPCodePanel')},
+    {id:'json',icon:'braces',label:['JSON','JSON'],title:['JSON 工具箱','JSON tools'],
+      needs:[codec],panel:codecPanel},
+    {id:'speed',icon:'gauge',label:['网速测试','Speed'],title:['网速测试','Speed test'],
+      needs:[utilities,network,controls],panel:bundle('speed-panel.js','GPSpeedPanel')},
+    {id:'base64',icon:'code',label:['Base64','Base64'],title:['Base64 转换','Base64 converter'],
+      needs:[codec],panel:codecPanel}
+  ]);
   function save(blob,name) {
     const a=document.createElement('a');
     a.download='GitPulse-'+name;
@@ -28,16 +50,15 @@ globalThis.GPToolbox=(()=>{
     setTimeout(()=>URL.revokeObjectURL(a.href),30000);
   }
   function tabs(t) {
-    return [['ip','globe',t('IP 查询','IP')],['time','clock-3',t('时间转换','Time')],['qr','qr-code',t('二维码','QR code')],
-      ['json','braces','JSON'],['speed','gauge',t('网速测试','Speed')],['base64','code','Base64']];
+    return tools.list.map(({id,icon,label})=>[id,icon,t(...label)]);
   }
   function open(modal,initial,t) {
+    if (!tools.list.some(entry=>entry.id===initial)) return;
     const action=(key,text,cls='soft')=>'<button type="button" class="'+cls+'" data-op="'+key+'">'+text+'</button>';
     const copy=icon('copy',15)+t('复制','Copy');
     const title=t('快捷工具','Quick tools');
     const items=tabs(t);
-    const names={ip:t('IP 查询','IP lookup'),time:t('时间转换','Time converter'),qr:t('二维码','QR code'),
-      json:t('JSON 工具箱','JSON tools'),speed:t('网速测试','Speed test'),base64:t('Base64 转换','Base64 converter')};
+    const names=Object.fromEntries(tools.list.map(({id,title,label})=>[id,t(...(title||label))]));
     modal.className='toolbox';
     modal.innerHTML='<article><nav class="tool-rail" id="tool-rail" aria-label="'+title+'"><h2>'+icon('layout-grid',18)+title+'</h2>'+
       '<div class="tool-tabs">'+items.map(([id,symbol,name])=>
@@ -67,8 +88,16 @@ globalThis.GPToolbox=(()=>{
     };
     const notice=root.querySelector('#validation');
     let active,revision=0;
-    const panels={};
-    function create(id) {
+    const panels=Object.create(null);
+    function closePanel(panel) {
+      if (!panel) return;
+      try {panel.dispose?.();} catch {}
+      try {globalThis.GPPicker?.clear(panel.pane);} catch {}
+    }
+    function hide() {
+      try {panels[active]?.hide?.();} catch {closePanel(panels[active]);delete panels[active];}
+    }
+    function create({id,panel}) {
       const pane=document.createElement('div');
       pane.className=id+'-panel';
       body.replaceChildren(pane);
@@ -86,57 +115,66 @@ globalThis.GPToolbox=(()=>{
       const picker=(name,title,options,value)=>'<div class="picker'+(options?'':' zone-picker')+'" data-name="'+name+
         '" data-title="'+esc(title)+'" data-options="'+esc(JSON.stringify(options))+'" data-initial="'+esc(value)+
         '" data-placeholder="'+t('搜索时区','Find zone')+'" data-empty="'+t('没有匹配的时区','No matching zone')+'"></div>';
-      const init={ip:GPIPPanel,time:GPTimePanel,qr:GPCodePanel,json:GPCodecPanel,base64:GPCodecPanel,speed:GPSpeedPanel}[id];
-      return {pane,...init({pane,get,t,message,write,save,picker,copy,action})};
+      try {
+        const init=globalThis[panel.symbol];
+        return {pane,...init({pane,get,t,message,write,save,picker,copy,action})};
+      } catch (error) {
+        closePanel({pane});
+        throw error;
+      }
     }
     async function show(id) {
       if (root.classList.contains('rail-open')) {menu(false);trigger.focus();}
-      if (active===id) return;
-      panels[active]?.hide?.();
+      if (active===id || !Object.hasOwn(names,id)) return;
+      const entry=tools.get(id);
+      hide();
       notice.textContent='';
       active=id;
       const current=++revision;
+      const expired=()=>current!==revision || !root.isConnected || !modal.open;
       modal.dataset.tool=id;
       root.querySelector('#modal-title').textContent=names[id];
       for (const b of root.querySelectorAll('.utility-tab')) b.setAttribute('aria-pressed',String(b.dataset.op===id));
-      const pending=[];
-      if (['time','qr','speed'].includes(id) && !globalThis.GPPicker) pending.push(controls());
-      if (id==='qr' && !globalThis.GPQR) pending.push(qr());
-      if (pending.length) {
-        body.replaceChildren();
-        try {await Promise.all(pending);}
-        catch {
-          if (current!==revision || !root.isConnected || !modal.open) return;
-          active=null;
-          const retry=document.createElement('button');
-          retry.className='soft';
-          retry.textContent=t('加载失败，重试','Failed to load. Retry');
-          retry.onclick=()=>show(id);
-          body.append(retry);
-          return;
+      try {
+        const missing=[...entry.needs,entry.panel].filter(dep=>!dep.ready());
+        if (missing.length) {
+          body.replaceChildren();
+          await Promise.all(missing.map(dep=>dep.load()));
+          if (expired()) return;
         }
-        if (current!==revision || !root.isConnected || !modal.open) return;
+        const panel=panels[id]??=create(entry);
+        if (!panel.pane.isConnected) body.replaceChildren(panel.pane);
+        body.scrollTop=0;
+        panel.show?.();
+      } catch {
+        if (expired()) return;
+        hide();
+        closePanel(panels[id]);
+        delete panels[id];
+        active=null;
+        const retry=document.createElement('button');
+        retry.className='soft';
+        retry.textContent=t('加载失败，重试','Failed to load. Retry');
+        retry.onclick=()=>show(id);
+        body.replaceChildren(retry);
       }
-      const panel=panels[id]??=create(id);
-      if (!panel.pane.isConnected) body.replaceChildren(panel.pane);
-      body.scrollTop=0;
-      panel.show?.();
     }
     root.querySelector('.tool-tabs').onclick=e=>{
       const button=e.target.closest('[data-op]');
       if (button) show(button.dataset.op);
     };
     root.onpaste=e=>{
-      if (active==='qr' && !body.contains(e.target)) panels.qr?.pane.onpaste(e);
+      if (!body.contains(e.target)) panels[active]?.pane.onpaste?.(e);
     };
     modal.addEventListener('close',()=>{
-      panels[active]?.hide?.();
-      for (const panel of Object.values(panels)) {panel.dispose?.();globalThis.GPPicker?.clear(panel.pane);}
+      revision++;
+      hide();
+      for (const panel of Object.values(panels)) closePanel(panel);
       root.remove();
     },{once:true});
     if (!modal.open) modal.showModal();
     show(initial);
   }
 
-  return {open,tabs,controls};
+  return {open,tabs,controls:controls.load};
 })();

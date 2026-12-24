@@ -2,6 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {gzipSync} from 'node:zlib';
 import {createHash} from 'node:crypto';
+import '../extension/runtime.js';
+import '../extension/config.js';
 import '../extension/core.js';
 import '../extension/event-search.js';
 import '../extension/rankings.js';

@@ -1,25 +1,21 @@
 'use strict';
-importScripts('core.js','data.js','direct.js','updates.js','event-search.js','rankings.js');
+importScripts('runtime.js','config.js','core.js','transport.js','data.js','direct.js',
+  'updates.js','event-search.js','rankings.js','sources.js');
 
 const storage = chrome.storage.local;
-const request = GitData.queue({storage,request:fetch});
-const service = GitData.create({storage,request});
-const additions = GitDirect.create({storage,request});
-const rankings = GitRankings.create({storage,request:fetch});
-const updates = GitUpdates.create({storage,request,current:chrome.runtime.getManifest().version});
+const sources = GPSources.create({storage,request:fetch,current:chrome.runtime.getManifest().version});
 const alarm = 'gitpulse-snapshot';
 const {keys} = GP;
 
 async function setup() {
-  const {snapshotMinutes,backgroundEnabled}=GP.state(await storage.get(keys.settings)).settings;
+  const {snapshotMinutes,backgroundEnabled}=GP.normalize((await storage.get(keys.settings))[keys.settings] || {});
   const current=await chrome.alarms.get(alarm);
   const minutes=backgroundEnabled?snapshotMinutes:0;
   if (!minutes && current) await chrome.alarms.clear(alarm);
   else if (minutes && current?.periodInMinutes!==minutes)
     await chrome.alarms.create(alarm,{periodInMinutes:minutes,delayInMinutes:minutes});
-  await service.maintain();
+  await sources.maintain();
 }
-
 async function install() {
   const saved = await storage.get(storage.getKeys?keys.snapshots:null);
   const names=storage.getKeys?await storage.getKeys():Object.keys(saved);
@@ -32,34 +28,25 @@ async function install() {
 chrome.runtime.onInstalled.addListener(install);
 chrome.runtime.onStartup.addListener(setup);
 chrome.alarms.onAlarm.addListener(event => {
-  if (event.name === alarm) service.snapshot(true).catch(() => {});
+  if (event.name === alarm) sources.snapshot().catch(()=>{});
 });
 chrome.action.onClicked.addListener(() => chrome.tabs.create({url:chrome.runtime.getURL('newtab.html')}));
 
 async function handle(message) {
   switch (message.type) {
-    case 'release': return updates.check(!!message.force);
-    case 'query': return message.input?.events ? rankings.query(message.input,!!message.force) : service.query(message.input,!!message.force);
-    case 'additions': {
-      const {input,items,force}=message;
-      if (!Array.isArray(items) || input.events || input.period==='all') return;
-      const result=await additions.query({items},input,!!force);
-      return {ts:result.ts,warning:result.warning,until:result.until,
-        items:result.items.map(({fullName,growth})=>({fullName,counts:growth[input.period]}))};
-    }
-    case 'clear': await rankings.clear();await additions.clear();return service.clear();
+    case 'release': return sources.release(message.force);
+    case 'query': return sources.query(message);
+    case 'additions': return sources.verify(message);
+    case 'clear': return sources.clear();
     case 'settings': {
       const old = await storage.get(keys.settings);
-      const settings = GP.state({[keys.settings]:message.settings}).settings;
-      if ((old[keys.settings]?.githubToken || '') !== settings.githubToken) {
-        await additions.clear();
-        await service.clear(true);
-      }
+      const settings = GP.normalize(message.settings || {});
+      if ((old[keys.settings]?.githubToken || '') !== settings.githubToken) await sources.clear(true);
       await storage.set({[keys.settings]:settings});
       await setup();
       return;
     }
-    case 'snapshot': return service.snapshot(true);
+    case 'snapshot': return sources.snapshot();
     default: throw new Error('unsupported');
   }
 }

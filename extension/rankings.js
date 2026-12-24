@@ -53,10 +53,18 @@ globalThis.GitRankings = (() => {
     return body;
   }
   function create({storage,request,clock=Date.now,timeout=10000}) {
-    let pending,memory,search,catalogRetryUntil=0;
-    async function load(force) {
+    const pending=GPRuntime.flights();
+    let memory,search,catalogRetryUntil=0,generation=0;
+    function check(version) {
+      if (version!==generation) throw {code:'changed'};
+    }
+    async function load(force,version) {
       const now=clock();
-      memory ||= (await storage.get(key))[key];
+      if (!memory) {
+        const saved=await storage.get(key);
+        check(version);
+        memory=saved[key];
+      }
       const valid=memory && Number.isFinite(memory.at) && memory.at<=now && now-memory.at<86400000;
       if (valid && memory.format===2 && now-memory.at<(memory.failed?300000:!memory.body?.ingestedHours || !memory.body?.search?60000:force?60000:1800000)) {
         if (memory.failed && !memory.body) throw {code:memory.warning};
@@ -66,29 +74,36 @@ globalThis.GitRankings = (() => {
       const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),timeout);
       try {
         const response=await request(url,{signal:controller.signal,cache:'no-cache',credentials:'omit',referrerPolicy:'no-referrer'});
+        check(version);
         if (response.status===404) memory={format:2,at:now,body:null};
         else {
           if (!response.ok) throw {code:response.status===429?'rate':'network'};
           if (Number(response.headers.get('content-length'))>maxBytes) throw {code:'format'};
           const text=await response.text();
+          check(version);
           if (text.length>maxBytes) throw {code:'format'};
           memory={format:2,at:now,body:validate(JSON.parse(text),now),watch:previous?.watch};
           if(memory.watch?.revision!==memory.body.search?.revision)delete memory.watch;
         }
         await storage.set({[key]:memory});
+        check(version);
         return memory;
       } catch (error) {
+        check(version);
         memory={format:2,at:now,body:valid?previous.body:null,watch:valid?previous.watch:undefined,
           failed:true,stale:true,warning:error.code||'network'};
         try {await storage.set({[key]:memory});} catch {}
+        check(version);
         if (memory.body) return memory;
         throw Object.assign(Error(memory.warning),{code:memory.warning});
       } finally {clearTimeout(timer);}
     }
     async function query(input,force=false,retried=false) {
       if (!['daily','weekly','monthly'].includes(input.period) || !GP.metrics.includes(input.metric)) throw {code:'query'};
-      if (!pending) pending=load(!!force).finally(()=>{pending=null;});
-      const saved=await pending,body=saved.body,now=clock(),today=sourceDay(now);
+      const version=generation;
+      const saved=await pending.run(key,()=>load(!!force,version));
+      check(version);
+      const body=saved.body,now=clock(),today=sourceDay(now);
       const entry=body?.periods[input.period];
       const period=entry && stamp(entry.start)===periodStart(input.period,now)?entry:null;
       const ready=period && body.collectedThrough && stamp(body.collectedThrough)>stamp(period.start);
@@ -102,19 +117,26 @@ globalThis.GitRankings = (() => {
         let cache;
         try {cache=await search.query(body,input,memory.watch);}
         catch(error){
+          check(version);
           if(error.code!=='catalog-changed' || retried)throw error;
           // A publication can replace content-addressed files while an older manifest is cached.
           // Discard that scan and reload once. Never rank the successfully downloaded subset.
-          if(memory.body===body && !pending){
+          if(memory.body===body && !pending.has(key)){
             if(clock()<catalogRetryUntil)throw error;
             catalogRetryUntil=clock()+60000;
             memory={...memory,at:clock()-1800001};
           }
           return query(input,false,true);
         }
+        check(version);
+        if(memory.body!==body) {
+          if(retried)throw {code:'catalog-changed'};
+          return query(input,false,true);
+        }
         if(cache!==memory.watch){
           const next={...memory,watch:cache};
           if(new TextEncoder().encode(JSON.stringify(next)).length<maxBytes){memory=next;await storage.set({[key]:memory});}
+          check(version);
         }
         const ids=cache.pools[input.selected||''][input.period][input.metric].slice(0,limit);
         unknownMaximum=cache.unseen[input.selected||''][input.period][input.metric];
@@ -147,7 +169,13 @@ globalThis.GitRankings = (() => {
           repositories:body.search?.repositories||0}:null,
         stale:!!saved.stale || !!delayed,warning:saved.warning || (delayed?'events-lag':undefined)},input,now);
     }
-    async function clear() {memory=null;await storage.remove(key);}
+    async function clear() {
+      generation++;
+      pending.clear();
+      memory=search=null;
+      catalogRetryUntil=0;
+      await storage.remove(key);
+    }
     return {query,clear};
   }
   return {create,validate,url,key,sourceDay};

@@ -1,6 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import '../extension/runtime.js';
+import '../extension/config.js';
 import '../extension/core.js';
+import '../extension/transport.js';
 import '../extension/data.js';
 
 const {keys} = GP;
