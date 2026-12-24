@@ -44,8 +44,9 @@ def fetch_nodes(ids, token, opener=urllib.request.urlopen):
             raise ValueError("metadata response budget")
     body = json.loads(raw)
     # Missing/deleted repository IDs may be null. Other GraphQL errors are not ignored.
-    if any(error.get("type") not in ("NOT_FOUND",) for error in body.get("errors", [])):
-        raise ValueError("metadata upstream error")
+    errors = sorted({str(error.get("type") or "UNKNOWN")[:60] for error in body.get("errors",[]) if error.get("type")!="NOT_FOUND"})
+    if errors:
+        raise ValueError("metadata upstream "+",".join(errors))
     data = body.get("data") or {}
     values = data.get("nodes") if len(groups)==1 else [node for i in range(len(groups)) for node in data.get(f"batch{i}",[])]
     if not isinstance(values, list) or len(values) != len(ids):
@@ -67,10 +68,10 @@ def hydrate(db, now, priority=(), fetcher=None, budget=300):
     ids = [r[0] for r in pending]
     end = time.monotonic()+budget
     result = {"updated": 0, "attempted": 0, "warning": ""}
-    for offset in range(0, len(ids), 1000):
+    for offset in range(0, len(ids), 200):
         if time.monotonic() > end-15:
             break
-        batch = ids[offset:offset+1000]
+        batch = ids[offset:offset+200]
         try:
             nodes, remaining = fetcher(batch)
             if len(nodes) != len(batch):
@@ -93,8 +94,9 @@ def hydrate(db, now, priority=(), fetcher=None, budget=300):
             if remaining < 50:
                 result["warning"] = "rate"
                 break
-        except Exception:
+        except Exception as error:
             result["warning"] = "metadata"
+            result["reason"] = str(error)[:160] if isinstance(error,ValueError) else type(error).__name__
             break
     db.execute("DELETE FROM repo_meta WHERE id NOT IN (SELECT id FROM repos)")
     return result
