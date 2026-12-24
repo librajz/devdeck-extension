@@ -9,10 +9,11 @@ import urllib.request
 
 PART_LIMIT = 1024 ** 2
 CATALOG_LIMIT = 32 * 1024 ** 2
-QUERY = """query($ids:[ID!]!){nodes(ids:$ids){... on Repository {
+FIELDS = """... on Repository {
  databaseId nameWithOwner description stargazerCount forkCount isPrivate
  primaryLanguage{name} repositoryTopics(first:10){nodes{topic{name}}}
- }} rateLimit{remaining}}"""
+ }"""
+QUERY = "query($ids:[ID!]!){nodes(ids:$ids){"+FIELDS+"} rateLimit{remaining}}"
 
 
 def init(db):
@@ -22,8 +23,17 @@ def init(db):
 
 def fetch_nodes(ids, token, opener=urllib.request.urlopen):
     nodes = [base64.b64encode(f"010:Repository{rid}".encode()).decode() for rid in ids]
+    if len(nodes)>1000:
+        raise ValueError("metadata batch limit")
+    groups = [nodes[i:i+100] for i in range(0,len(nodes),100)]
+    variables = {"ids":nodes}
+    query = QUERY
+    if len(groups)>1:
+        variables = {f"ids{i}":group for i,group in enumerate(groups)}
+        query = "query("+",".join(f"$ids{i}:[ID!]!" for i in range(len(groups)))+"){"+" ".join(
+            f"batch{i}:nodes(ids:$ids{i}){{{FIELDS}}}" for i in range(len(groups)))+" rateLimit{remaining}}"
     request = urllib.request.Request("https://api.github.com/graphql", method="POST",
-        data=json.dumps({"query": QUERY, "variables": {"ids": nodes}}).encode(),
+        data=json.dumps({"query": query, "variables": variables}).encode(),
         headers={"Authorization": "Bearer "+token, "Content-Type": "application/json",
                  "User-Agent": "GitPulse-Events/1"})
     with opener(request, timeout=15) as response:
@@ -37,12 +47,13 @@ def fetch_nodes(ids, token, opener=urllib.request.urlopen):
     if any(error.get("type") not in ("NOT_FOUND",) for error in body.get("errors", [])):
         raise ValueError("metadata upstream error")
     data = body.get("data") or {}
-    if not isinstance(data.get("nodes"), list) or len(data["nodes"]) != len(ids):
+    values = data.get("nodes") if len(groups)==1 else [node for i in range(len(groups)) for node in data.get(f"batch{i}",[])]
+    if not isinstance(values, list) or len(values) != len(ids):
         raise ValueError("metadata format")
-    return data["nodes"], data.get("rateLimit", {}).get("remaining", 0)
+    return values, data.get("rateLimit", {}).get("remaining", 0)
 
 
-def hydrate(db, now, priority=(), fetcher=None, budget=120):
+def hydrate(db, now, priority=(), fetcher=None, budget=300):
     token = os.environ.get("GH_TOKEN", "")
     if fetcher is None and (os.environ.get("GITHUB_ACTIONS") != "true" or not token):
         return {"updated": 0, "attempted": 0, "warning": ""}
@@ -52,14 +63,14 @@ def hydrate(db, now, priority=(), fetcher=None, budget=120):
     marks = ",".join("?" for _ in wanted) or "NULL"
     pending = db.execute("""SELECT r.id FROM repos r LEFT JOIN repo_meta m ON m.id=r.id
       WHERE m.checked IS NULL OR m.checked<? ORDER BY CASE WHEN r.id IN ("""+marks+""") THEN 0 ELSE 1 END,
-      COALESCE(m.checked,0),r.id LIMIT 5000""", (stamp-21600,*sorted(wanted)))
+      COALESCE(m.checked,0),r.id LIMIT 20000""", (stamp-21600,*sorted(wanted)))
     ids = [r[0] for r in pending]
     end = time.monotonic()+budget
     result = {"updated": 0, "attempted": 0, "warning": ""}
-    for offset in range(0, len(ids), 100):
+    for offset in range(0, len(ids), 1000):
         if time.monotonic() > end-15:
             break
-        batch = ids[offset:offset+100]
+        batch = ids[offset:offset+1000]
         try:
             nodes, remaining = fetcher(batch)
             if len(nodes) != len(batch):
