@@ -1316,3 +1316,57 @@ dialog.workspace-edit {width:min(724px,95vw);height:min(508px,92dvh);max-height:
   .ws-row {padding-block:2px}
 }
 @media(prefers-reduced-motion:reduce) {.moving .ws-row:not(.picked) {transition:none}}
+
+/* Custom data sources. Keep untrusted titles and values inside their own module. */
+.ws-library button {max-width:100%}
+.ws-library button span,.feed-text b,.feed-row strong,.feed-status .link {overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.ws-feed {overflow:hidden;min-height:100px}
+.ws-feed .ws-head {gap:6px}
+.ws-feed .ws-head small {margin-left:auto;white-space:nowrap;color:var(--muted);font-size:11px;font-variant-numeric:tabular-nums}
+.ws-feed .tool,.feed-form .tool {width:26px;height:28px;flex:none;color:var(--muted)}
+.feed-row {display:flex;align-items:center;min-width:0;gap:12px;padding:9px var(--inset);border-top:1px solid var(--line);color:var(--ink)}
+a.feed-row:hover {background:var(--hover);color:var(--accent)}
+.feed-text {flex:1;min-width:0}
+.feed-text b {display:block;font-size:13px;font-weight:500}
+.feed-text small {display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere;line-height:1.6;color:var(--muted);margin-top:4px}
+.feed-row time {color:var(--muted);white-space:nowrap;font-size:12px}
+.feed-row strong {color:var(--accent);max-width:40%;font-size:14px;font-variant-numeric:tabular-nums}
+.feed-cards {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(235px,100%),1fr));gap:9px;padding:0 var(--inset) var(--inset)}
+.feed-cards .feed-row {border:1px solid var(--line);border-radius:8px;flex-wrap:wrap;gap:6px;padding:12px;background:var(--canvas);align-content:start}
+.feed-cards a:hover {border-color:var(--active-line)}
+.feed-cards .feed-text {flex:1 0 100%}
+.feed-cards time {margin-left:auto}
+.feed-number .feed-row {flex-wrap:wrap;padding-block:12px 20px;gap:5px 16px}
+.feed-number .feed-row strong {font-size:30px;max-width:100%;line-height:1.2;letter-spacing:-.5px}
+.feed-number .feed-text {flex:1 1 120px}
+.feed-status,.feed-empty {padding:10px var(--inset);display:flex;flex-wrap:wrap;align-items:center;gap:5px 10px;color:var(--muted);font-size:12px}
+.feed-status .link {max-width:100%;font-size:12px}
+.feed-status {color:var(--orange);background:var(--canvas)}
+.feed-empty {justify-content:center;min-height:58px}
+.ws-config.feed-form {gap:8px;padding:12px 16px 18px}
+.feed-form>* {flex-shrink:0}
+.feed-form .ws-label button {margin-left:auto}
+.feed-form .tool:hover,.feed-form .tool[data-delete=confirm] {color:var(--danger)}
+.feed-form .tool[data-delete=confirm] {width:auto;font-size:12px}
+.feed-form .feed-tabs {margin-top:0}
+.feed-form label,.feed-form .ws-option,.feed-rule-title {font-size:12px;gap:3px}
+.feed-rule-title {display:flex;align-items:center;justify-content:space-between;color:var(--text)}
+.feed-example,.feed-rule-title small {font-size:11px;color:var(--muted);overflow-wrap:anywhere}
+.feed-fields {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 10px}
+.feed-form input {padding:4px 8px;height:30px;font-size:13px}
+.feed-form .ws-picks button {min-height:29px;padding:2px 5px;font-size:12px}
+.feed-form .test-source {width:100%;font-size:13px;color:var(--accent);border-color:var(--active-line)}
+.source-preview:not(:empty) {background:var(--paper);border:1px solid var(--line);border-radius:8px;overflow:hidden;font-size:12px}
+.source-preview .feed-cards {padding:6px}
+.source-preview .feed-status {background:var(--paper)}
+@media(min-width:721px) {
+  dialog.workspace-edit {width:min(790px,95vw);height:min(592px,92dvh)}
+  .ws-body {grid-template-columns:minmax(0,1fr) minmax(0,1.15fr)}
+  .ws-order:has(.ws-row:nth-child(6)) {gap:5px}
+  .ws-order:has(.ws-row:nth-child(6)) .ws-row {padding-block:1px}
+  .ws-order:has(.ws-row:nth-child(6)) + .ws-library {margin-top:12px}
+}
+@media(max-width:720px) {
+  .ws-config.feed-form {padding:10px 12px}
+  .ws-body:has(.feed-form) .ws-stack {flex:0 1 32%}
+}

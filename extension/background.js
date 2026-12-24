@@ -1,6 +1,6 @@
 'use strict';
 importScripts('runtime.js','config.js','core.js','transport.js','data.js','direct.js',
-  'updates.js','event-search.js','rankings.js','sources.js');
+  'updates.js','event-search.js','rankings.js','feed-core.js','feed-request.js','sources.js');
 
 const storage = chrome.storage.local;
 const sources = GPSources.create({storage,request:fetch,current:chrome.runtime.getManifest().version});

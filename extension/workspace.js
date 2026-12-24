@@ -12,12 +12,20 @@ globalThis.GPWorkspace=(()=>{
     {id:'tools',label:['快捷工具','Quick tools'],icon:'wrench',short:true}
   ]);
   const defaults=()=>['summary','top','watch','list'].map(id=>({id}));
-  function normalize(raw,toolIds) {
+  const isFeed=id=>typeof id==='string' && /^feed-[a-f0-9-]{8,40}$/.test(id);
+  const feedModule=Object.freeze({label:['数据源','Feed'],icon:'globe',short:true});
+  const definition=id=>isFeed(id)?feedModule:modules.get(id);
+  function normalize(raw,toolIds,feeds=[]) {
     if (!Array.isArray(raw)) return defaults();
     const found=new Map();
     for (const item of raw.slice(0,32)) {
       const id=item?.id;
-      if (!modules.list.some(m=>m.id===id) || found.has(id)) continue;
+      if (found.has(id))continue;
+      if (isFeed(id)) {
+        if (feeds.some(feed=>feed.id===id))found.set(id,item.full===true?{id,full:true}:{id});
+        continue;
+      }
+      if (!modules.list.some(m=>m.id===id))continue;
       const value={id};
       if (!modules.get(id).full && item.full===true) value.full=true;
       if (id!=='summary' && typeof item.title==='string') {
@@ -41,7 +49,7 @@ globalThis.GPWorkspace=(()=>{
   function sources(layout,search=false) {
     const active=new Set();
     for(const entry of layout) {
-      if (modules.get(entry.id).rank) active.add(entry.id);
+      if (definition(entry.id).rank) active.add(entry.id);
       if (entry.id==='summary' && (entry.items||cards).some(k=>k!=='saved')) active.add('top');
     }
     if (search) active.add('list');
@@ -50,10 +58,10 @@ globalThis.GPWorkspace=(()=>{
   // Avoid stretching a short tool strip to the height of a ten-row board.
   function rows(layout) {
     const out=[];
-    const flex=item=>item && !item.full && !modules.get(item.id).full;
+    const flex=item=>item && !item.full && !definition(item.id).full;
     for (let i=0;i<layout.length;i++) {
       const first=layout[i],next=layout[i+1];
-      const pair=flex(first) && flex(next) && modules.get(first.id).short===modules.get(next.id).short;
+      const pair=flex(first) && flex(next) && definition(first.id).short===definition(next.id).short;
       out.push(pair?[first,layout[++i]]:[first]);
     }
     return out;
@@ -64,5 +72,5 @@ globalThis.GPWorkspace=(()=>{
     layout.splice(to,0,layout.splice(from,1)[0]);
     return true;
   }
-  return {modules,cards,defaults,normalize,sources,rows,move};
+  return {modules,cards,defaults,normalize,sources,rows,move,isFeed,definition};
 })();

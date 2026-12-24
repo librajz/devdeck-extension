@@ -1,14 +1,22 @@
 'use strict';
 
 // Loaded only when editing. Mutate a detached draft; one storage write commits it.
-globalThis.GPWorkspaceEditor=({modal,layout,view,t,save})=>{
-  const {modules,cards,move,defaults,normalize,rows}=GPWorkspace;
+globalThis.GPWorkspaceEditor=({modal,layout,view,t,save,feeds=[],send,focusId})=>{
+  const {modules,cards,move,defaults,normalize,rows,definition,isFeed}=GPWorkspace;
+  const sources=structuredClone(feeds);
+  const source=id=>sources.find(s=>s.id===id);
   const {esc,icon}=Graphic;
   const tools=GPToolbox.tabs(t),toolIds=tools.map(([id])=>id);
   const metric={};
   for (const {id,rank} of modules.list) if(rank) metric[id]=view[id+'Metric'];
   let draft=structuredClone(layout),selected=draft[0]?.id,busy=false,drag;
-  const label=id=>t(...modules.get(id).label);
+  if(focusId && draft.some(entry=>entry.id===focusId))selected=focusId;
+  const label=id=>{
+    const data=source(id);
+    if(!data)return t(...definition(id).label);
+    if(data.title?.trim())return data.title.trim();
+    try{return new URL(data.url).hostname || data.kind.toUpperCase();}catch{return data.kind.toUpperCase();}
+  };
   const tool=(op,symbol,title,disabled=false)=>'<button type="button" class="tool" data-edit="'+op+
     '" aria-label="'+esc(title)+'" title="'+esc(title)+'"'+(disabled?' disabled':'')+'>'+icon(symbol,16)+'</button>';
   const title=t('自定义工作台','Customize dashboard');
@@ -23,10 +31,17 @@ globalThis.GPWorkspaceEditor=({modal,layout,view,t,save})=>{
   const root=modal.querySelector('article'),order=root.querySelector('.ws-order');
   const config=root.querySelector('.ws-config'),library=root.querySelector('.ws-library');
   const current=()=>draft.find(item=>item.id===selected);
+  const form=GPFeedForm({t,send,config,rename:renderList,remove:id=>{
+    sources.splice(sources.findIndex(s=>s.id===id),1);
+    draft=draft.filter(entry=>entry.id!==id);
+    selected=draft[0]?.id;
+    root.querySelector('#validation').textContent='';
+    paint('select');
+  }});
   const cardNames=[['Star','star'],['Fork','git-fork'],[t('仓库','Repos'),'box'],[t('收藏','Saved'),'bookmark']];
   function renderList() {
     order.innerHTML=draft.map(({id,title},i)=>{
-      const def=modules.get(id);
+      const def=definition(id);
       return '<div class="ws-row" data-id="'+id+'">'+tool('drag','grip-vertical',t('拖拽或按上下键排序 ','Drag or press arrows to move ')+label(id))+
         '<button type="button" data-edit="select" aria-pressed="'+(selected===id)+'">'+icon(def.icon,16)+
         '<span>'+esc(title||label(id))+'</span></button>'+
@@ -34,13 +49,18 @@ globalThis.GPWorkspaceEditor=({modal,layout,view,t,save})=>{
         tool('remove','x',t('移除 ','Remove ')+label(id))+'</div>';
     }).join('');
     const available=modules.list.filter(def=>!draft.some(item=>item.id===def.id));
+    available.push(...sources.filter(s=>!draft.some(entry=>entry.id===s.id)));
     library.innerHTML=available.length?'<div class="ws-label">'+t('添加模块','Add modules')+'</div>'+
-      available.map(({id})=>'<button type="button" data-edit="add" data-id="'+id+'">'+icon('plus',14)+label(id)+'</button>').join(''):'';
+      available.map(({id})=>'<button type="button" data-edit="add" data-id="'+id+'">'+icon('plus',14)+'<span>'+esc(label(id))+'</span></button>').join(''):'';
+    library.insertAdjacentHTML('beforeend','<div class="ws-label">'+t('新建数据源','New source')+
+      '<small>'+sources.length+' / '+GPFeeds.maxSources+'</small></div>'+
+      ['rss','json'].map(kind=>'<button type="button" data-edit="source" data-pick="'+kind+'"'+
+        (sources.length>=GPFeeds.maxSources?' disabled':'')+'>'+icon('plus',14)+(kind==='rss'?'RSS / Atom':'JSON API')+'</button>').join(''));
   }
   function preview() {
     return '<div class="ws-map" aria-label="'+t('布局预览','Layout preview')+'">'+rows(draft).map(row=>
       '<div>'+row.map(({id})=>'<button type="button" data-edit="select" data-id="'+id+'" aria-pressed="'+(id===selected)+
-      '" aria-label="'+label(id)+'" title="'+label(id)+'">'+icon(modules.get(id).icon,14)+'<i></i></button>').join('')+'</div>').join('')+'</div>';
+      '" aria-label="'+esc(label(id))+'" title="'+esc(label(id))+'">'+icon(definition(id).icon,14)+'<i></i></button>').join('')+'</div>').join('')+'</div>';
   }
   function choices(key,caption,options,value) {
     return '<div class="ws-option"><div>'+caption+'</div><div class="ws-picks">'+options.map(([id,name,symbol])=>
@@ -49,6 +69,8 @@ globalThis.GPWorkspaceEditor=({modal,layout,view,t,save})=>{
   }
   function renderConfig() {
     const item=current();
+    if(item && source(item.id))return form.open(source(item.id),item);
+    form.detach();
     if(!item) {
       config.innerHTML='<div class="ws-blank">'+icon('layout-grid',26)+t('添加模块','Add a module')+'</div>';
       return;
@@ -78,14 +100,15 @@ globalThis.GPWorkspaceEditor=({modal,layout,view,t,save})=>{
     paint('drag');
   }
   root.oninput=e=>{
-    if(e.target.tagName!=='INPUT')return;
+    root.querySelector('#validation').textContent='';
+    if(e.target.tagName!=='INPUT'||e.target.dataset.field)return;
     current().title=e.target.value;
     order.querySelector('[data-id="'+selected+'"] span').textContent=e.target.value.trim()||label(selected);
   };
   root.onkeydown=e=>{
     if(e.key==='Enter' && !e.isComposing && e.target.tagName==='INPUT'){
       e.preventDefault();
-      root.querySelector('[data-edit=save]').click();
+      root.querySelector(e.target.dataset.field?'[data-test]':'[data-edit=save]').click();
     }
   };
   root.onclick=async e=>{
@@ -96,15 +119,40 @@ globalThis.GPWorkspaceEditor=({modal,layout,view,t,save})=>{
     const item=current();
     switch(edit){
       case 'close':modal.close();return;
+      case 'source': {
+        if(sources.length>=GPFeeds.maxSources)return;
+        selected='feed-'+crypto.randomUUID();
+        sources.push({id:selected,kind:pick,url:'',title:'',rules:{},mode:'list',sort:'source',limit:6,minutes:30});
+        draft.push({id:selected});
+        paint();
+        order.lastElementChild.scrollIntoView({block:'nearest'});
+        config.querySelector('[data-field=url]').focus({preventScroll:true});
+        return;
+      }
       case 'save':
+        const validated=[];
+        for(const data of sources){
+          try{validated.push(GPFeeds.normalize(data));}
+          catch(err){
+            if(!draft.some(entry=>entry.id===data.id)){
+              const previous=feeds.find(feed=>feed.id===data.id);
+              if(previous)validated.push(previous);
+              continue;
+            }
+            selected=data.id;
+            paint('select');
+            root.querySelector('#validation').textContent=GPFeedPanels.message(err.code,t);
+            return;
+          }
+        }
         busy=true;
         root.inert=true;
         try {
-          const next=normalize(draft,toolIds);
+          const next=normalize(draft,toolIds,validated);
           const changed={};
           for(const entry of next)if(metric[entry.id] && metric[entry.id]!==view[entry.id+'Metric'])
             changed[entry.id+'Metric']=metric[entry.id];
-          await save(next,changed);
+          await save(next,changed,validated,form.results());
           modal.close();
         }catch{
           root.inert=false;busy=false;
@@ -117,6 +165,7 @@ globalThis.GPWorkspaceEditor=({modal,layout,view,t,save})=>{
         break;
       case 'add':draft.push({id});selected=id;break;
       case 'remove':
+        if(isFeed(id) && !source(id)?.url && !feeds.some(s=>s.id===id))sources.splice(sources.findIndex(s=>s.id===id),1);
         draft.splice(index,1);
         if(selected===id)selected=(draft[index]||draft.at(-1))?.id;
         break;
@@ -205,6 +254,7 @@ globalThis.GPWorkspaceEditor=({modal,layout,view,t,save})=>{
   };
   modal.addEventListener('cancel',cancel);
   modal.addEventListener('close',()=>{
+    form.detach();
     finish(false);
     modal.removeEventListener('cancel',cancel);
     root.remove();

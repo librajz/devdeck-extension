@@ -21,7 +21,7 @@ function worker(reply) {
   };
   const execute=file=>new Script(readFileSync('extension/'+file,'utf8'),{filename:resolve('extension',file)}).runInContext(context);
   const context=createContext({chrome,importScripts:(...files)=>files.forEach(execute),setTimeout,clearTimeout,
-    URL,URLSearchParams,AbortController,fetch:async (url,init)=>{
+    URL,URLSearchParams,AbortController,TextDecoder,fetch:async (url,init)=>{
       requests.push({url,headers:init.headers});
       if (reply) return reply(url,init);
       if (url.includes('broken')) return new Response('',{status:422});
@@ -36,7 +36,9 @@ test('packaged manifest links local scripts, CSS and all raster icons',()=>{
   assert.equal(manifest.manifest_version,3);
   assert.deepEqual(manifest.permissions,['storage','alarms']);
   assert.deepEqual(manifest.host_permissions,['https://api.github.com/*','https://github.com/*','https://raw.githubusercontent.com/librajz/gitpulse-extension/*','https://ipwho.is/*','https://my.ippure.com/*','https://speed.cloudflare.com/*']);
-  assert(!manifest.optional_permissions && !manifest.optional_host_permissions && !manifest.content_scripts);
+  assert.deepEqual(manifest.optional_host_permissions,['https://*/*']);
+  assert(!manifest.optional_permissions && !manifest.content_scripts);
+  assert.match(manifest.content_security_policy.extension_pages,/connect-src 'self' https:;/);
   assert.match(manifest.content_security_policy.extension_pages,/frame-src 'none'/);
   assert.doesNotMatch(JSON.stringify(manifest),/nativeMessaging|ip\.cn|ipip\.net|<all_urls>/);
   assert(!existsSync('extension/ip-reader.js'));
@@ -185,6 +187,18 @@ test('GitHub search and per-metric verification work together without mutating s
   assert.equal(requests.length,3);
 });
 
+test('custom source uses the isolated anonymous provider without GitHub credentials or snapshots',async()=>{
+  const w=worker(()=>new Response('{"value":12}'));
+  w.data[w.keys.settings]={githubToken:['mock','only'].join('-')};
+  const message={type:'query',source:'feed',input:{url:'https://news.example.org/items'}};
+  const result=await w.message(message);
+  assert.equal(result.value.text,'{"value":12}');
+  assert.equal(w.requests.length,1);
+  assert.equal(w.requests[0].headers,undefined);
+  assert.deepEqual(Object.keys(w.data),[w.keys.settings]);
+  assert.equal((await w.message({...message,input:{url:'file:///tmp/example'}})).code,'url');
+  assert.equal(w.requests.length,1);
+});
 test('unknown and mismatched data sources fail before issuing requests',async()=>{
   const w=worker();
   for (const [source,events,code] of [['github',true,'query'],['events',false,'query'],['unregistered',false,'unsupported']]) {

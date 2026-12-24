@@ -39,7 +39,7 @@
     [keys.favorites]:location.protocol==='file:'?[]:rows.slice(9,16).map((r,i)=>({...r,category:['AI','工具','工作','学习'][i%4],addedAt:now-i*2*86400000}))
   };
   const calls=[],checks=[];
-  globalThis.demo={calls,data,checks};
+  globalThis.demo={calls,data,checks,feedCalls:[]};
   if (location.protocol==='file:') {
     // Never start WebRTC or make a request in the local preview.
     demo.localIP='8.8.8.8';
@@ -63,7 +63,18 @@
   };
   globalThis.chrome ||= {};
   chrome.storage={local:storage};
-  chrome.runtime={getManifest:()=>({version:'1.0.0'}),sendMessage:async ({type,input,settings,items:requested})=>{
+  chrome.runtime={getManifest:()=>({version:'1.0.0'}),sendMessage:async ({type,input,settings,items:requested,source})=>{
+    if(source==='feed'){
+      demo.feedCalls.push(input.url);
+      const address=new URL(input.url);
+      if(address.hostname!=='example.org')return {ok:false,code:'network'};
+      const names=['浏览器扩展的模块化设计','如何让新标签页更轻量','用声明式规则解析数据','本地工作台的布局实践'];
+      const text=address.pathname.endsWith('.xml')?'<rss><channel>'+names.map((name,i)=>
+        '<item><title>'+name+'</title><link>https://example.org/post/'+i+'</link><pubDate>2026-12-'+(24-i)+'</pubDate>'+
+        '<description>开发手记 · 第 '+(24-i)+' 期</description></item>').join('')+'</channel></rss>':
+        JSON.stringify({data:{items:names.map((name,i)=>({name,score:426-i*57,url:'/post/'+i,author:{name:'开发者周刊'}})),count:128}});
+      return {ok:true,value:{text,ts:Date.now()}};
+    }
     if(type==='release') return {ok:true,value:{status:'ok',current:'1.0.0',latest:'1.0.0',available:false}};
     if(type==='settings') await storage.set({[keys.settings]:settings});
     if(type==='additions') {

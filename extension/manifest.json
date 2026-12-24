@@ -3,15 +3,16 @@
   "name": "DevDeck — 开发者工作台",
   "short_name": "DevDeck",
   "version": "1.0.0",
-  "description": "在新标签页自由组合 GitHub 榜单、关键词、收藏和六个开发工具，支持拖拽排序与本地配置。",
+  "description": "自由组合 GitHub 榜单、RSS、JSON API、收藏和开发工具，支持字段映射、预览与拖拽排序。",
   "icons": { "16":"icons/icon16.png", "32":"icons/icon32.png", "48":"icons/icon48.png", "128":"icons/icon128.png" },
   "action": { "default_title": "打开 DevDeck" },
   "chrome_url_overrides": { "newtab": "newtab.html" },
   "background": { "service_worker": "background.js" },
   "permissions": ["storage", "alarms"],
+  "optional_host_permissions": ["https://*/*"],
   "host_permissions": ["https://api.github.com/*", "https://github.com/*", "https://raw.githubusercontent.com/librajz/gitpulse-extension/*", "https://ipwho.is/*", "https://my.ippure.com/*", "https://speed.cloudflare.com/*"],
   "content_security_policy": {
-    "extension_pages": "script-src 'self'; object-src 'none'; img-src 'self' https://avatars.githubusercontent.com; connect-src 'self' https://api.github.com https://github.com https://raw.githubusercontent.com https://ipwho.is https://my.ippure.com https://speed.cloudflare.com; frame-src 'none'; base-uri 'none'"
+    "extension_pages": "script-src 'self'; object-src 'none'; img-src 'self' https://avatars.githubusercontent.com; connect-src 'self' https:; frame-src 'none'; base-uri 'none'"
   },
   "minimum_chrome_version": "110"
 }

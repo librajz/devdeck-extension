@@ -18,7 +18,8 @@ async function until(predicate) {
 const scripts=['extension/runtime.js','extension/config.js','extension/core.js','extension/symbols.js','extension/graphics.js','extension/controls.js','extension/qr-code.js',
   'extension/utilities.js','extension/network.js','extension/codec.js','extension/ip-panel.js','extension/codec-panel.js','extension/speed-panel.js',
   'extension/time-panel.js','extension/code-panel.js','extension/toolbox.js','extension/boards.js',
-  'extension/workspace.js','extension/workspace-editor.js','tests/fixture.js','extension/newtab.js']
+  'extension/workspace.js','extension/workspace-editor.js','extension/feed-core.js','extension/feed-format.js',
+  'extension/feed-panel.js','extension/feed-form.js','tests/fixture.js','extension/newtab.js']
   .map(path=>new Script(read(path),{filename:resolve(path)}));
 async function app(t,prepare,eventBoards=false,ready=true) {
   // jsdom never loads subresources, and the only data source is the local fixture.
@@ -52,6 +53,201 @@ async function app(t,prepare,eventBoards=false,ready=true) {
   if (ready) await until(()=>Array.from(doc.querySelectorAll('#top-rows,#list-rows,#watch-rows')).every(e=>!e.querySelector('.skeleton')));
   return {win,el,all,click,input,submit,keys:win.GP.keys,data:win.demo.data};
 }
+test('custom feeds preview, save, manually refresh and re-add without touching GitHub or saved credentials',async t=>{
+  const {win,el,click,all,input,data,keys}=await app(t,w=>{w.demo.data[w.GP.keys.workspace]=[];});
+  const edit=op=>el('[data-edit="'+op+'"]').click();
+  const set=(key,value)=>input('[data-field="'+key+'"]',value);
+  const pick=(name,key)=>el('[data-opt="'+name+'"][data-key="'+key+'"]').click();
+  click('workspace');
+  el('[data-edit=source][data-pick=json]').click();
+  set('url','http://example.org');
+  edit('save');
+  assert.match(el('#validation').textContent,/HTTPS/);
+  assert.equal(data[keys.feeds],undefined);
+  set('title','My <b>list</b>');
+  set('url','https://example.org/items.json');
+  el('[data-test]').click();
+  await until(()=>el('.source-preview').textContent.includes('没有匹配'));
+  set('rules.items','data.items');
+  set('rules.title','name');
+  set('rules.value','score');
+  set('rules.summary','author.name');
+  await until(()=>all('.source-preview .feed-row').length===3);
+  assert.equal(win.demo.feedCalls.length,1);
+  pick('tab','style');
+  pick('mode','cards');pick('full','full');pick('sort','value');
+  set('limit','2');set('minutes','0');
+  edit('save');
+  await until(()=>all('.ws-feed .feed-cards a').length===2);
+  assert.equal(win.demo.feedCalls.length,1);
+  assert.equal(all('.ws-feed .ws-head b').length,0);
+  assert.equal(el('.ws-feed h2').textContent,'My <b>list</b>');
+  assert.equal(el('.ws-feed .feed-row strong').textContent,'426');
+  assert.equal(el('.ws-feed .feed-row small').textContent,'开发者周刊');
+  assert.equal(data[keys.feeds][0].minutes,0);
+  assert.equal(data[keys.workspace][0].full,true);
+  assert.equal(win.demo.calls.length,0);
+  assert(!JSON.stringify(data[keys.feeds]).includes('开发者周刊'));
+  const hits=win.demo.feedCalls.length;
+  el('[data-feed=refresh]').click();
+  await until(()=>win.demo.feedCalls.length===hits+1 && !el('[data-feed=refresh]').disabled);
+  el('[data-feed=edit]').click();
+  assert.equal(el('[data-field="rules.title"]').value,'name');
+  edit('remove');edit('save');
+  await until(()=>all('.ws-feed').length===0);
+  assert.equal(data[keys.feeds].length,1);
+  click('workspace');
+  el('[data-edit=add][data-id^=feed-]').click();
+  edit('save');
+  await until(()=>all('.ws-feed a').length===2);
+  el('[data-feed=edit]').click();
+  el('[data-delete]').click();el('[data-delete]').click();edit('save');
+  await until(()=>!data[keys.feeds].length);
+  assert.equal(data[keys.workspace].length,0);
+});
+test('an RSS feed stays anonymous, renders escaped content and keeps its preview separate from other feeds',async t=>{
+  const {win,el,click,all,input,data,keys}=await app(t,w=>{w.demo.data[w.GP.keys.workspace]=[];});
+  click('workspace');
+  el('[data-edit=source][data-pick=rss]').click();
+  input('[data-field=url]','https://example.org/notes.xml');
+  el('[data-test]').click();
+  await until(()=>all('.source-preview .feed-row').length===3);
+  el('[data-edit=source][data-pick=json]').click();
+  assert.equal(el('.source-preview').textContent,'');
+  input('[data-field=url]','https://example.org/items.json');
+  input('[data-field="rules.value"]','data.count');
+  el('[data-opt=tab][data-key=style]').click();
+  el('[data-opt=mode][data-key=number]').click();
+  el('[data-edit=save]').click();
+  await until(()=>all('.ws-feed .feed-row').length===5);
+  assert.equal(win.demo.feedCalls.length,2);
+  assert.equal(el('.feed-number strong').textContent,'128');
+  assert.equal(el('.feed-list a').href,'https://example.org/post/0');
+  assert.equal(el('.feed-list a').rel,'noopener noreferrer');
+  assert.equal(data[keys.feeds].length,2);
+  const hits=win.demo.feedCalls.length;
+  click('workspace');
+  el('[data-edit=down]').click();el('[data-edit=save]').click();
+  await until(()=>!el('dialog').open);
+  assert.equal(win.demo.feedCalls.length,hits);
+  click('refresh');
+  await until(()=>win.demo.feedCalls.length===hits+2);
+  assert.equal(win.demo.calls.length,0);
+});
+test('CORS fallback only requests a specific HTTPS host from a direct user action',async t=>{
+  const prompts=[];
+  const {win,el,click,input,all}=await app(t,w=>{
+    w.chrome.permissions={request:async options=>{prompts.push(options);return false;}};
+    w.demo.data[w.GP.keys.workspace]=[];
+  });
+  click('workspace');
+  el('[data-edit=source][data-pick=rss]').click();
+  input('[data-field=url]','https://news.example.org/feed');
+  el('[data-test]').click();
+  await until(()=>all('[data-grant]').length);
+  assert.equal(prompts.length,0);
+  el('[data-grant]').click();
+  await until(()=>el('.source-preview').textContent.includes('未授予'));
+  assert.deepEqual(structuredClone(prompts),[{origins:['https://news.example.org/*']}]);
+  el('[data-edit=save]').click();
+  await until(()=>all('.ws-feed [data-grant]').length);
+  assert.equal(prompts.length,1);
+  win.chrome.permissions.request=async()=>true;
+  el('.ws-feed [data-grant]').click();
+  await until(()=>win.demo.feedCalls.length===3);
+});
+test('feed session cache is bounded, re-used on reopen and retained on a transient error',async t=>{
+  const session={};
+  const {win,el,click,all}=await app(t,w=>{
+    const id='feed-12345678';
+    w.demo.data[w.GP.keys.workspace]=[{id}];
+    w.demo.data[w.GP.keys.feeds]=[w.GPFeeds.normalize({id,kind:'rss',url:'https://example.org/news.xml'})];
+    w.chrome.storage.session={get:async()=>structuredClone(session),set:async v=>Object.assign(session,structuredClone(v)),
+      remove:async keys=>[keys].flat().forEach(k=>delete session[k])};
+  });
+  await until(()=>all('.feed-row').length===4);
+  const value=Object.values(session)[0];
+  assert.equal(value.rows.length,4);
+  assert(!JSON.stringify(session).includes('<rss>'));
+  click('nav','favorites');
+  click('nav','overview');
+  await until(()=>all('.feed-row').length===4);
+  assert.equal(win.demo.feedCalls.length,1);
+  const send=win.chrome.runtime.sendMessage;
+  win.chrome.runtime.sendMessage=async m=>m.source==='feed'?{ok:false,code:'timeout'}:send(m);
+  el('[data-feed=refresh]').click();
+  await until(()=>all('.ws-feed .feed-status').length);
+  assert.match(el('.feed-status').textContent,/已缓存/);
+  assert.equal(all('.feed-row').length,4);
+  el('[data-feed=edit]').click();
+  el('[data-delete]').click();el('[data-delete]').click();el('[data-edit=save]').click();
+  await until(()=>Object.keys(session).length===0);
+});
+test('an expired feed retries only when due, clears stale rows and ignores replies from previous mappings',async t=>{
+  const {win,el}=await app(t,w=>{w.demo.data[w.GP.keys.workspace]=[];});
+  let now=Date.now(),calls=0;
+  const id='feed-abcdef1234',feed=win.GPFeeds.normalize({id,kind:'json',url:'https://example.org/list',minutes:5});
+  const container=win.document.createElement('section');
+  container.id=id;
+  win.document.body.append(container);
+  const pending=[];
+  const panels=win.GPFeedPanels.create({clock:()=>now,t:zh=>zh,send:async()=>{
+    calls++;
+    const job=Promise.withResolvers();pending.push(job);return job.promise;
+  }});
+  t.after(()=>panels.clear());
+  panels.mount([feed],true);
+  await until(()=>calls===1);
+  pending.shift().resolve({text:'[{"title":"original"}]'});
+  await until(()=>container.textContent.includes('original'));
+  now+=299999;
+  panels.run();
+  await wait(10);
+  assert.equal(calls,1);
+  now+=2;panels.run();
+  await until(()=>calls===2);
+  panels.mount([{...feed,rules:{title:'replacement'}}],true);
+  await until(()=>calls===3);
+  pending.pop().resolve({text:'[{"replacement":"new result"}]'});
+  await until(()=>container.textContent.includes('new result'));
+  pending.shift().resolve({text:'[{"title":"expired"}]'});
+  await wait(10);
+  assert.equal(el('#'+id+' b').textContent,'new result');
+  now+=86400000;
+  panels.run();
+  await until(()=>calls===4);
+  pending.shift().reject({code:'network'});
+  await until(()=>container.textContent.includes('无法连接'));
+  assert(!container.textContent.includes('new result'));
+  panels.clear(true);
+  assert.match(container.textContent,/刷新以加载/);
+  panels.mount([],false);
+  panels.run(true);
+  await wait(5);
+  assert.equal(calls,4);
+});
+test('feed saving rejects executable paths and ignores late previews after editing the URL',async t=>{
+  const job=Promise.withResolvers();
+  const {el,click,input,all,data,keys}=await app(t,w=>{
+    w.demo.data[w.GP.keys.workspace]=[];
+    const original=w.chrome.runtime.sendMessage;
+    w.chrome.runtime.sendMessage=async msg=>msg.source==='feed'?job.promise:original(msg);
+  });
+  click('workspace');
+  el('[data-edit=source][data-pick=json]').click();
+  input('[data-field=url]','https://example.org/old');
+  el('[data-test]').click();
+  input('[data-field=url]','https://example.org/new');
+  job.resolve({ok:true,value:{text:'[{"title":"old response"}]'}});
+  await wait(20);
+  assert.equal(el('.source-preview').textContent,'');
+  input('[data-field="rules.title"]','constructor.name');
+  el('[data-edit=save]').click();
+  assert.match(el('#validation').textContent,/路径/);
+  assert.equal(data[keys.feeds],undefined);
+  el('[data-edit=close]').click();
+  assert.equal(all('dialog[open]').length,0);
+});
 test('workspace changes are staged, keyboard-sortable, escaped, saved once and resettable',async t=>{
   const {win,el,all,click,input,data,keys}=await app(t);
   const action=(op,id)=>el((id?'[data-id="'+id+'"] ':'')+'[data-edit="'+op+'"]').click();

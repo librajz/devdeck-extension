@@ -21,7 +21,8 @@ globalThis.GPSources=(()=>{
           async clear(reset) {await timestamps.clear();await repos.clear(reset);}
         };
       }},
-      {id:'events',open:()=>GitRankings.create({storage,request})}
+      {id:'events',open:()=>GitRankings.create({storage,request})},
+      {id:'feed',open:()=>GPFeedRequest.create({request})}
     ]);
     const services=new Map();
     function get(id) {

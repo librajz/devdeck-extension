@@ -1,7 +1,7 @@
 <div align="center">
   <img src="extension/icons/icon128.png" width="64" height="64" alt="DevDeck 图标">
   <h1>DevDeck</h1>
-  <p>自由组合 GitHub 增量榜、收藏和开发工具，打造自己的 Chrome 新标签页。</p>
+  <p>将 GitHub 增量榜、RSS、JSON API、收藏和开发工具组合成自己的 Chrome 工作台。</p>
 
   [![验证](https://github.com/librajz/gitpulse-extension/actions/workflows/ci.yml/badge.svg)](https://github.com/librajz/gitpulse-extension/actions/workflows/ci.yml)
   [下载安装包](https://github.com/librajz/gitpulse-extension/releases/tag/v1.0.0) · [功能](#功能) · [数据口径](#数据口径) · [开发](#开发) · [反馈](https://github.com/librajz/gitpulse-extension/issues)
@@ -27,13 +27,14 @@
 
 在总览右上角点 **自定义**。拖动把手调整顺序，也可用上下按钮或方向键。选中模块后可修改标题、宽度或显示内容。点击「保存」应用布局，「取消」放弃修改。
 
-默认保留数据概览、热门榜单、关注关键词和仓库列表。可添加收藏与快捷工具，六种模块各放一份。移除模块保留原有数据，「恢复默认」只重置布局。工作台按当前浏览器配置保存。
+默认保留数据概览、热门榜单、关注关键词和仓库列表。可添加收藏与快捷工具，六种内置模块各放一份，也能添加多个自定义数据源。移除模块保留原有数据，「恢复默认」只重置布局。工作台按当前浏览器配置保存。
 
 ![自定义工作台](docs/images/editor.png)
 
 | 模块 | 可以做什么 |
 | --- | --- |
 | 公开事件榜 | 切换今日、本周、本月及 Star/Fork，按已采集新增事件排名 |
+| [自定义数据源](#接入-rss-和-json-api) | RSS、Atom 和 JSON API，支持字段映射、预览与独立刷新 |
 | 关注关键词 | 匹配名称、简介和 Topics，在全部已采集仓库中先筛选再排名；支持全部关键词合并查看 |
 | 仓库列表 | 同时查看增量、累计值、简介、语言和趋势；分页、筛选、收藏 |
 | 应用与收藏 | Android、iOS、Web、Linux 分类，页内维护自定义规则与收藏夹 |
@@ -46,6 +47,29 @@
 | ![JSON 工具箱](docs/images/json.png) | ![二维码](docs/images/qr.png) |
 
 ![设置与关于](docs/images/settings.png)
+
+## 接入 RSS 和 JSON API
+
+1. 打开「总览 → 自定义」，在「新建数据源」里选择 **RSS / Atom** 或 **JSON API**，填入名称和公开 HTTPS 地址。
+2. 点击「测试并预览」。常用字段留空可自动识别，修改映射会复用上次响应。配置多个源时，每个源可单独命名、排序和刷新。
+3. 在「展示与刷新」选择列表、卡片或单值指标。可选原序、按时间倒序或按数值倒序。保存后模块加入工作台。
+4. 点击卡片上的铅笔继续编辑。移除模块会保留配置，点击「添加模块」可重新加入。彻底删除时在编辑区点垃圾桶，确认后保存。
+
+| 来源 | 列表路径 | 标题 | 链接 | 摘要 | 数值 |
+| --- | --- | --- | --- | --- | --- |
+| RSS / Atom | 留空 | 留空 | 留空 | 留空 | 可选 |
+| 嵌套 JSON | `data.items` | `name` | `url` | `author.name` | `score` |
+| 根对象指标 | `$` | 可选 | 可选 | 可选 | `data.count` |
+
+支持 JSON 点路径、数组下标和 XML 子元素、属性，例如 `items[0].name`、`link.@href`。列表内的字段相对于单条记录读取。规则不执行脚本，远端内容仅按文本显示。
+
+![映射 JSON 字段](docs/images/feed-editor.png)
+
+![RSS 列表、JSON 卡片与单值指标](docs/images/feeds-only.png)
+
+每个浏览器配置最多保存 12 个源，单模块显示 1–20 条，指标模式显示一项。最多取响应的前 1,000 条记录参与解析和排序，响应上限 1 MiB。每个源默认 30 分钟刷新，可设为 5–1440 分钟。填 0 表示初次加载后手动刷新。自动刷新受全局开关控制，工作台不可见时暂停定时请求。
+
+请使用可直接返回数据的公开 HTTPS 域名地址。只支持匿名 GET，不跟随重定向，不要填写带有密钥的 URL。允许跨域读取的站点可直接使用。如站点限制跨域读取，可以点击「允许访问」为该域名单独授予 Chrome 站点权限。连接失败也可能来自地址失效、重定向或网络异常，授权不能解决这些问题。
 
 ## 数据口径
 
