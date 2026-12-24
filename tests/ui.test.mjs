@@ -542,14 +542,14 @@ test('release metadata checks on opening and manually, without installing code o
     w.chrome.runtime.sendMessage=async m=>{
       if(m.type!=='release') return send(m);
       checks.push(m);
-      return {ok:true,value:{status:'ok',current:'1.0.1',latest:m.force?'1.1.0':'1.0.1',
+      return {ok:true,value:{status:'ok',current:'1.0.0',latest:m.force?'1.1.0':'1.0.0',
         available:!!m.force,url:'https://github.com/librajz/gitpulse-extension/releases/tag/v1.1.0'}};
     };
   });
   assert.equal(checks.length,1);
   click('settings');
   await until(()=>el('#release-info').textContent.includes('已是最新') && !el('[data-action=check-release]').disabled);
-  assert.match(el('#release-info').textContent,/GitPulse 1.0.1/);
+  assert.match(el('#release-info').textContent,/GitPulse 1.0.0/);
   click('check-release');
   await until(()=>el('#release-info').textContent.includes('新版本 1.1.0'));
   assert(el('#bar [data-action=settings]').classList.contains('has-update'));

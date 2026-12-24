@@ -13,7 +13,7 @@ function worker(reply) {
     remove:async keys=>[keys].flat().forEach(k=>delete data[k])
   };
   const chrome={
-    runtime:{id:'gp',getManifest:()=>({version:'1.0.1'}),getURL:p=>'chrome-extension://gp/'+p,onInstalled:event('install'),onStartup:event('start'),onMessage:event('message')},
+    runtime:{id:'gp',getManifest:()=>({version:'1.0.0'}),getURL:p=>'chrome-extension://gp/'+p,onInstalled:event('install'),onStartup:event('start'),onMessage:event('message')},
     storage:{local},
     action:{onClicked:event('click')},tabs:{create:o=>tabs.push(o.url)},
     alarms:{get:async name=>alarms.find(a=>a.name===name),clear:async()=>{alarms.length=0;},

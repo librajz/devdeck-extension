@@ -1,6 +1,8 @@
 name: Publish extension release
 on:
   push:
+    branches: [main]
+    paths: ['extension/**', 'package.json', 'package-lock.json', 'tools/package-extension.py', 'tools/publish-release.mjs', '.github/workflows/release.yml', 'CHANGELOG.md']
     tags: ['v*']
   workflow_dispatch:
     inputs:
@@ -10,15 +12,19 @@ on:
         type: string
 permissions:
   contents: read
+concurrency:
+  group: current-extension-release
+  cancel-in-progress: false
 jobs:
   release:
-    if: github.event.repository.private == false
+    if: github.event.repository.private == false && github.repository == 'librajz/gitpulse-extension'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
       contents: write
     env:
-      RELEASE_TAG: ${{ github.event.inputs.tag || github.ref_name }}
+      RELEASE_TAG: ${{ github.event.inputs.tag || (github.ref_type == 'tag' && github.ref_name) || 'v1.0.0' }}
+      REPLACE_CURRENT: ${{ github.ref == 'refs/heads/main' && 'true' || 'false' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:

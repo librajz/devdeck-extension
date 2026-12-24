@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "GitPulse — GitHub 数据看板",
   "short_name": "GitPulse",
-  "version": "1.0.1",
+  "version": "1.0.0",
   "description": "轻量 GitHub 公开事件看板，支持关键词、应用分类和收藏，内置 IP、时间、二维码、JSON、测速与 Base64 工具。",
   "icons": { "16":"icons/icon16.png", "32":"icons/icon32.png", "48":"icons/icon48.png", "128":"icons/icon128.png" },
   "action": { "default_title": "打开 GitPulse" },

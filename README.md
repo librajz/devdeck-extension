@@ -12,7 +12,7 @@
 
 下载 Release ZIP，解压到固定目录。在 Chrome 的 `chrome://extensions/` 开启开发者模式，点击“加载已解压的扩展程序”，选择含 `manifest.json` 的目录。源码用户也可直接加载 `extension/`。
 
-更新时覆盖原目录并重新加载原扩展条目，保留收藏与设置。设置中可检查版本；已解压安装仍需手动替换文件。正式版本从 **1.0.0** 开始，早期开发预览版的首次迁移也使用上述方式。
+更新时覆盖原目录并重新加载原扩展条目，保留收藏与设置。当前固定为 **1.0.0**，修复覆盖当前 Release，同版本重发不触发版本号更新提示，需手动下载替换文件。早期开发预览版的首次迁移也使用上述方式。
 
 ## 功能
 
@@ -48,7 +48,7 @@ Actions 流式读取新归档，不保留原始文件或用户资料。计数和
 npm ci --ignore-scripts
 npm test
 python3 -m unittest discover -s tests -p '*_test.py'
-python3 tools/package-extension.py --tag v1.0.1
+python3 tools/package-extension.py --tag v1.0.0
 ```
 
 在 GitHub Actions 中运行 **Publish extension release**，标签需与 manifest 版本一致。组件代码已随扩展打包，无远程脚本。更多说明见[发布流程](docs/PUBLISHING.md)。

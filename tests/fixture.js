@@ -57,8 +57,8 @@
   };
   globalThis.chrome ||= {};
   chrome.storage={local:storage};
-  chrome.runtime={getManifest:()=>({version:'1.0.1'}),sendMessage:async ({type,input,settings,items:requested})=>{
-    if(type==='release') return {ok:true,value:{status:'ok',current:'1.0.1',latest:'1.0.1',available:false}};
+  chrome.runtime={getManifest:()=>({version:'1.0.0'}),sendMessage:async ({type,input,settings,items:requested})=>{
+    if(type==='release') return {ok:true,value:{status:'ok',current:'1.0.0',latest:'1.0.0',available:false}};
     if(type==='settings') await storage.set({[keys.settings]:settings});
     if(type==='additions') {
       checks.push(input);

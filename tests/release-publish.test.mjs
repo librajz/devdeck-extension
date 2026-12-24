@@ -64,3 +64,40 @@ test('unknown tag objects and invalid response bodies fail closed',()=>{
   assert.throws(()=>publishRelease({...options,run:()=>JSON.stringify({object:{type:'blob',sha}})}),/different source/);
   assert.throws(()=>publishRelease({...options,run:()=>'<html>bad response</html>'}),SyntaxError);
 });
+function currentRelease(overrides={}) {
+  const calls=[],old='b'.repeat(64);
+  const values={latest:{tag_name:options.tag,draft:false,prerelease:false},
+    main:{object:{type:'commit',sha}},tag:{object:{type:'commit',sha:old}},...overrides};
+  const run=args=>{
+    calls.push(args);
+    if(args[0]==='api'){
+      const route=args[1];
+      if(route.endsWith('/releases/latest'))return JSON.stringify(values.latest);
+      if(route.endsWith('/heads/main'))return JSON.stringify(values.main);
+      if(route.includes('/git/refs/tags/'))return JSON.stringify({object:{type:'commit',sha}});
+      return JSON.stringify(calls.length===1?{object:{type:'commit',sha:old}}:values.tag);
+    }
+    if(args[1]==='view')return JSON.stringify({tagName:options.tag,isDraft:false});
+    return '';
+  };
+  return {run,calls};
+}
+test('explicit current-release replacement moves only its checked tag and overwrites the existing assets',()=>{
+  const h=currentRelease();
+  const result=publishRelease({...options,replaceCurrent:true,run:h.run});
+  assert(result.reused);
+  const patch=h.calls.find(a=>a.includes('PATCH'));
+  assert.deepEqual(patch.slice(-4),['-f','sha='+sha,'-F','force=true']);
+  assert(h.calls.some(a=>a[1]==='upload' && a.includes('--clobber')));
+  assert(h.calls.at(-1).includes('--notes-file'));
+  assert(!h.calls.some(a=>a[1]==='create'));
+});
+test('current-release replacement rejects other releases, drafts, a newer main and a changed tag before any write',()=>{
+  for(const override of [{latest:{tag_name:'v9.0.0'}},{latest:{tag_name:options.tag,draft:true}},
+    {latest:{tag_name:options.tag,prerelease:true}}, {main:{object:{sha:'c'.repeat(64)}}},
+    {tag:{object:{type:'commit',sha:'c'.repeat(64)}}}]){
+    const h=currentRelease(override);
+    assert.throws(()=>publishRelease({...options,replaceCurrent:true,run:h.run}),/current release|tag changed/);
+    assert(!h.calls.some(a=>a.includes('PATCH') || a[1]==='upload' || a[1]==='edit'));
+  }
+});
