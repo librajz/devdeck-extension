@@ -1312,11 +1312,6 @@ dialog.workspace-edit {width:min(724px,95vw);height:min(508px,92dvh);max-height:
 .ws-picks {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;margin-top:6px}
 .ws-picks:has(button:nth-child(3):last-child) {grid-template-columns:repeat(3,minmax(0,1fr))}
 .ws-picks button[aria-pressed=true],.ws-library button:hover {color:var(--accent);border-color:var(--active-line);background:var(--active)}
-.ws-map {display:grid;align-content:center;gap:4px;padding:10px;border:1px solid var(--line);border-radius:9px;background:var(--paper);margin-top:auto}
-.ws-map>div {display:flex;gap:4px}
-.ws-map button {height:18px;flex:1;color:var(--muted);background:var(--fill);border-radius:4px;justify-content:flex-start;padding:0 8px}
-.ws-map i {height:3px;width:50%;background:currentColor;opacity:.2;border-radius:4px}
-.ws-map [aria-pressed=true] {color:var(--accent);background:var(--active)}
 @media(max-width:720px){
   .customize span {display:none}
   .period-bar .customize {padding:0;width:30px}
@@ -1330,7 +1325,6 @@ dialog.workspace-edit {width:min(724px,95vw);height:min(508px,92dvh);max-height:
   .ws-config {gap:9px}
   .ws-order {gap:5px;margin-top:8px}
   .ws-library {margin-top:10px}
-  .ws-map {display:none}
   .ws-row {padding-block:2px}
 }
 @media(prefers-reduced-motion:reduce) {.moving .ws-row:not(.picked) {transition:none}}

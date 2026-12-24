@@ -13,23 +13,20 @@ globalThis.GPTemplates=Object.freeze([
   {"id":"node","title":"Node.js · 版本发布","format":"JSON","url":"https://api.github.com/repos/nodejs/node/releases?per_page=6","minutes":180,"rules":{"title":"tag_name","link":"html_url","date":"published_at","summary":"name"}}
 ]);
 
-globalThis.GPTemplatePicker=({modal,t,state,save})=>{
-  const {icon,esc}=Graphic;
+globalThis.GPTemplateTitle=(item,t)=>{
   const english={hn:'Hacker News · Front page',sspai:'SSPAI',ithome:'IT Home',v2ex:'V2EX · Latest',
     vue:'Vue · Releases',vscode:'VS Code · Releases',dev:'DEV · Popular',hnpoints:'Hacker News · Points',node:'Node.js · Releases'};
-  const title=item=>t(item.title,english[item.id]);
+  return t(item.title,english[item.id]);
+};
+globalThis.GPTemplatePicker=({grid,status,t,state,save})=>{
+  const {icon,esc}=Graphic;
+  const title=item=>GPTemplateTitle(item,t);
   function match(item) {
     const {layout,feeds}=state();
     const same=feeds.filter(f=>f.url===item.url);
     const active=same.find(f=>layout.some(m=>m.id===f.id));
     return {source:active||same[0],added:!!active,full:!same.length&&feeds.length>=GPFeeds.maxSources};
   }
-  modal.className='templates';
-  modal.innerHTML='<article><div class="modal-title"><h2 id="modal-title">'+icon('layout-grid',18)+
-    t('数据源模板','Source templates')+'</h2><button class="tool" data-action="close" aria-label="'+
-    t('关闭','Close')+'">'+icon('x',17)+'</button></div><div class="preset-grid"></div>'+
-    '<div role="status" id="validation"></div></article>';
-  const grid=modal.querySelector('.preset-grid'),status=modal.querySelector('#validation');
   let busy=false;
   function render(){
     grid.innerHTML=GPTemplates.map(item=>{
@@ -57,7 +54,7 @@ globalThis.GPTemplatePicker=({modal,t,state,save})=>{
       const feed=source||GPFeeds.normalize({...item,id:'feed-'+crypto.randomUUID(),title:title(item),
         kind:item.format==='JSON'?'json':'rss'});
       await save([...layout,{id:feed.id}],{},source?feeds:[...feeds,feed]);
-      if(grid.isConnected&&modal.open){
+      if(grid.closest('dialog')?.open){
         render();
         status.textContent=t('已添加到工作台','Added to dashboard')+' · '+title(item);
         grid.querySelector('button:enabled')?.focus({preventScroll:true});
@@ -68,5 +65,4 @@ globalThis.GPTemplatePicker=({modal,t,state,save})=>{
     }finally{busy=false;}
   };
   render();
-  modal.showModal();
 };

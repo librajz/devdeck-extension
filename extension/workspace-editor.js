@@ -2,7 +2,7 @@
 
 // Loaded only when editing. Mutate a detached draft; one storage write commits it.
 globalThis.GPWorkspaceEditor=({modal,layout,view,t,save,feeds=[],groups=[],send,focusId,sample})=>{
-  const {modules,cards,move,defaults,normalize,rows,definition,isFeed}=GPWorkspace;
+  const {modules,cards,move,defaults,normalize,definition,isFeed}=GPWorkspace;
   const sources=structuredClone(feeds);
   const aggregates=groups.map(g=>{
     try{return GPFeedGroups.normalize(g,sources);}
@@ -62,9 +62,8 @@ globalThis.GPWorkspaceEditor=({modal,layout,view,t,save,feeds=[],groups=[],send,
   const cardNames=[['Star','star'],['Fork','git-fork'],[t('仓库','Repos'),'box'],[t('收藏','Saved'),'bookmark']];
   function renderList() {
     order.innerHTML=draft.map(({id,title},i)=>{
-      const def=definition(id);
       return '<div class="ws-row" data-id="'+id+'">'+tool('drag','grip-vertical',t('拖拽或按上下键排序 ','Drag or press arrows to move ')+label(id))+
-        '<button type="button" data-edit="select" aria-pressed="'+(selected===id)+'">'+icon(def.icon,16)+
+        '<button type="button" data-edit="select" title="'+esc(title||label(id))+'" aria-pressed="'+(selected===id)+'">'+GPDeckVisual.glyph(id)+
         '<span>'+esc(title||label(id))+'</span></button>'+
         tool('up','chevron-up',t('上移','Move up'),!i)+tool('down','chevron-down',t('下移','Move down'),i===draft.length-1)+
         tool('remove','x',t('移除 ','Remove ')+label(id))+'</div>';
@@ -82,9 +81,8 @@ globalThis.GPWorkspaceEditor=({modal,layout,view,t,save,feeds=[],groups=[],send,
       icon('folder',14)+t('聚合分组','Feed group')+'</button>');
   }
   function preview() {
-    return '<div class="ws-map" aria-label="'+t('布局预览','Layout preview')+'">'+rows(draft).map(row=>
-      '<div>'+row.map(({id})=>'<button type="button" data-edit="select" data-id="'+id+'" aria-pressed="'+(id===selected)+
-      '" aria-label="'+esc(label(id))+'" title="'+esc(label(id))+'">'+icon(definition(id).icon,14)+'<i></i></button>').join('')+'</div>').join('')+'</div>';
+    return '<section class="ws-preview"><div class="ws-label">'+icon('monitor',15)+t('布局预览','Layout preview')+
+      '<small>'+draft.length+t(' 个模块',' modules')+'</small></div>'+GPDeckVisual.preview(draft,label,selected)+'</section>';
   }
   function choices(key,caption,options,value) {
     return '<div class="ws-option"><div>'+caption+'</div><div class="ws-picks">'+options.map(([id,name,symbol])=>
@@ -113,7 +111,7 @@ globalThis.GPWorkspaceEditor=({modal,layout,view,t,save,feeds=[],groups=[],send,
       fields.push(choices('sort',t('排序','Sort'),[['recent',t('最近收藏','Recent')],['stars','Star']],item.sort||'recent'));
       fields.push(choices('limit',t('显示数量','Show'),['3','5','10'].map(key=>[key,key]),String(item.limit||3)));
     }
-    config.innerHTML='<div class="ws-label">'+icon(def.icon,16)+label(id)+'</div>'+fields.join('')+preview();
+    config.innerHTML='<div class="ws-label">'+GPDeckVisual.glyph(id)+label(id)+'</div>'+fields.join('')+preview();
   }
   function paint(focus,initial) {
     renderList();
@@ -129,7 +127,9 @@ globalThis.GPWorkspaceEditor=({modal,layout,view,t,save,feeds=[],groups=[],send,
     root.querySelector('#validation').textContent='';
     if(e.target.tagName!=='INPUT'||e.target.dataset.field||e.target.dataset.groupInput)return;
     current().title=e.target.value;
-    order.querySelector('[data-id="'+selected+'"] span').textContent=e.target.value.trim()||label(selected);
+    for(const node of root.querySelectorAll('[data-id="'+selected+'"][data-edit=select],.ws-row[data-id="'+selected+'"] [data-edit=select]')){
+      node.title=node.querySelector('span').textContent=e.target.value.trim()||label(selected);
+    }
   };
   root.onkeydown=e=>{
     if(e.key==='Enter' && !e.isComposing && e.target.tagName==='INPUT'){

@@ -20,7 +20,8 @@ const scripts=['extension/runtime.js','extension/config.js','extension/core.js',
   'extension/time-panel.js','extension/code-panel.js','extension/toolbox.js','extension/boards.js',
   'extension/workspace.js','extension/workspace-editor.js','extension/feed-core.js','extension/feed-format.js',
   'extension/feed-panel.js','extension/feed-form.js','extension/feed-templates.js','extension/feed-groups.js',
-  'extension/group-panel.js','extension/group-form.js','tests/fixture.js','extension/newtab.js']
+  'extension/group-panel.js','extension/group-form.js','extension/deck-visual.js','extension/deck-transfer.js',
+  'extension/deck-library.js','tests/fixture.js','extension/newtab.js']
   .map(path=>new Script(read(path),{filename:resolve(path)}));
 async function app(t,prepare,eventBoards=false,ready=true) {
   // jsdom never loads subresources, and the only data source is the local fixture.
@@ -1835,6 +1836,7 @@ test('Template library is inert until selected and saves once per new source',as
   const {win,click,all,el,data,keys}=await app(t);
   const calls=win.demo.calls.length;
   click('templates');
+  el('[data-pane=sources]').click();
   assert.equal(all('.preset').length,9);
   assert.equal(all('.preset').filter(el=>el.textContent.includes('可能需授权')).length,3);
   assert.equal(win.demo.feedCalls.length,0);
@@ -1858,6 +1860,7 @@ test('Template library is inert until selected and saves once per new source',as
   assert.equal(data[keys.feeds].find(f=>f.url.includes('algolia')).rules.items,'hits');
   click('close');
   click('templates');
+  el('[data-pane=sources]').click();
   assert.equal(all('.preset:disabled').length,9);
 });
 
@@ -1869,6 +1872,7 @@ test('Templates restore hidden settings at capacity and do not overwrite failed 
     }));
   });
   click('templates');
+  el('[data-pane=sources]').click();
   assert.equal(all('.preset:disabled').length,8);
   const set=win.chrome.storage.local.set;
   win.chrome.storage.local.set=async()=>{throw Error('unavailable');};
@@ -2082,4 +2086,152 @@ test('group refresh keeps focused items during a pending request, then replaces 
   assert.equal(calls,1);
   assert.deepEqual(all('.ws-group .feed-row b').map(n=>n.textContent),['Updated','Updated']);
   assert.equal(all('.ws-group [data-feed=refresh]:disabled').length,0);
+});
+
+test('cold template preview loads only schema and UI scripts before a user chooses to add a feed',async t=>{
+  const {all,click}=await app(t,w=>{
+    w.GPFeeds=w.GPFeedGroups=w.GPFeedFormat=w.GPFeedPanels=w.GPDeckVisual=w.GPTemplatePicker=w.GPDeckLibrary=w.GPDeckTransfer=undefined;
+  });
+  click('templates');
+  const scripts=all('script[src]').map(node=>node.src.split('/').pop());
+  assert.deepEqual(scripts.slice(-6),['feed-core.js','feed-groups.js','deck-visual.js','feed-templates.js','deck-transfer.js','deck-library.js']);
+  assert(!scripts.includes('feed-format.js')&&!scripts.includes('feed-panel.js'));
+});
+test('workspace template packs are local until clicked, share dependencies with presets and commit only once',async t=>{
+  const {win,keys,data,el,click,all}=await app(t);
+  click('templates');
+  assert.equal(all('.deck-pack').length,4);
+  const tab=el('[data-pane=packs]');
+  tab.dispatchEvent(new win.KeyboardEvent('keydown',{key:'ArrowRight',bubbles:true}));
+  assert.equal(all('.preset').length,9);
+  el('[data-pane=sources]').dispatchEvent(new win.KeyboardEvent('keydown',{key:'Home',bubbles:true}));
+  assert.equal(win.demo.feedCalls.length,0);
+  const save=win.chrome.storage.local.set;
+  const writes=[];
+  win.chrome.storage.local.set=async entries=>{writes.push(entries);return save(entries);};
+  const add=el('[data-pack="1"]');
+  add.click();add.click();
+  await until(()=>el('[data-pack="1"]').disabled&&win.demo.feedCalls.length===3);
+  assert.equal(writes.filter(x=>Object.hasOwn(x,keys.workspace)).length,1);
+  assert.equal(data[keys.groups][0].routes.length,3);
+  assert.equal(data[keys.feeds].length,3);
+  assert.equal(all('.ws-feed:not(.ws-group)').length,0);
+  el('[data-pane=sources]').click();
+  el('[data-template=vue]').click();
+  await until(()=>all('.ws-feed:not(.ws-group)').length===1);
+  assert.equal(win.demo.feedCalls.length,3);
+  assert.equal(data[keys.feeds].length,3);
+  el('[data-pane=packs]').click();
+  assert(el('[data-pack="1"]').disabled);
+  el('[data-pack="3"]').click();
+  await until(()=>el('[data-pack="3"]').disabled);
+  assert.equal(win.demo.feedCalls.length,3);
+});
+test('sharing a group copies only its dependencies, handles clipboard errors and supports a full backup',async t=>{
+  const {win,keys,data,el,all,input,click}=await app(t,w=>{
+    groupFixture(w,true);
+    const {keys}=w.GP;
+    w.demo.data[keys.feeds].push({...w.demo.data[keys.feeds][0],id:'feed-99999990',title:'Hidden'});
+    w.demo.data[keys.groups][0].routes=[{name:'Project',source:leftFeed,include:'<svg onload=fail>'}];
+  });
+  const before=structuredClone(data[keys.workspace]),calls=win.demo.feedCalls.length;
+  click('templates');el('[data-pane=share]').click();
+  assert.equal(all('[data-include]:checked').length,1);
+  assert.equal(all('.deck-url').length,2);
+  assert.equal(all('.deck-rules svg').length,0);
+  el('[data-deck=copy]').click();
+  await until(()=>el('#validation').textContent.includes('复制失败'));
+  let copied;
+  win.navigator.clipboard={writeText:async text=>{copied=JSON.parse(text);}};
+  input('[data-name-input]','<b>News</b>');
+  assert.equal(all('.deck-review b b').length,0);
+  el('[data-deck=copy]').click();
+  assert.equal(copied.title,'<b>News</b>');
+  assert.equal(copied.feeds.length,2);
+  assert.equal(copied.groups[0].routes[0].source,leftFeed);
+  assert.deepEqual(copied.layout,before);
+  el('[data-backup]').click();
+  assert.equal(all('[data-include]:checked:disabled').length,4);
+  el('[data-deck=copy]').click();
+  assert.equal(copied.feeds.length,3);
+  assert.deepEqual(copied.layout,before);
+  el('[data-backup]').click();
+  assert.equal(all('[data-include]:checked').length,1);
+  el('[data-deck=toggle]').click();
+  assert.equal(all('[data-include]:checked').length,4);
+  el('[data-deck=toggle]').click();
+  assert(el('[data-deck=copy]').disabled);
+  el('[data-include]').click();
+  let exported;
+  win.GPToolbox.save=(blob,name)=>{exported={type:blob.type,name};};
+  el('[data-deck=download]').click();
+  assert.deepEqual(exported,{type:'application/json',name:'workspace.json'});
+  assert.equal(win.demo.feedCalls.length,calls);
+  assert.deepEqual(data[keys.workspace],before);
+});
+test('workspace import previews offline, rejects broken or stale drops and retries a failed write',async t=>{
+  const {win,keys,data,el,input,all,click}=await app(t);
+  const state={layout:[{id:'tools'},{id:leftFeed}],view:{},groups:[],feeds:[{id:leftFeed,kind:'rss',
+    title:'<b>News</b>',url:'https://example.org/news.xml',rules:{}}]};
+  const text=JSON.stringify(win.GPDeckTransfer.create(state,[], 'Updated'));
+  click('templates');el('[data-pane=import]').click();
+  const apply=()=>el('[data-deck=apply]');
+  const drop=file=>el('.deck-drop').ondrop({preventDefault(){},dataTransfer:{files:[file]}});
+  input('.deck-paste textarea','{');
+  assert.match(el('#validation').textContent,/JSON/);
+  assert(apply().disabled);
+  drop({size:300000});
+  assert.match(el('#validation').textContent,/256/);
+  drop({size:1,text:async()=>{throw Error('bad');}});
+  await until(()=>el('#validation').textContent.includes('读取失败'));
+  const pending=Promise.withResolvers();
+  drop({size:1,text:()=>pending.promise});
+  input('.deck-paste textarea',text);
+  pending.resolve('{}');
+  await wait(10);
+  assert.equal(all('.deck-result b b,.deck-cell b').length,0);
+  assert.equal(all('.deck-url').length,1);
+  assert(!apply().disabled);
+  input('.deck-paste textarea','{}');
+  assert(apply().disabled);
+  drop({size:text.length,text:async()=>text});
+  await until(()=>!apply().disabled);
+  assert.equal(win.demo.feedCalls.length,0);
+  const set=win.chrome.storage.local.set;
+  win.chrome.storage.local.set=async()=>{throw Error('quota');};
+  apply().click();
+  await until(()=>el('#validation').textContent.includes('重试'));
+  assert.equal(data[keys.workspace],undefined);
+  assert.equal(data[keys.feeds],undefined);
+  assert.equal(win.demo.feedCalls.length,0);
+  win.chrome.storage.local.set=set;
+  apply().click();apply().click();
+  await until(()=>apply().disabled&&win.demo.feedCalls.length===1);
+  assert.equal(data[keys.workspace].length,6);
+  el('[data-mode=layout]').click();
+  assert(!apply().disabled);
+  apply().click();
+  await until(()=>apply().disabled&&data[keys.workspace].length===2);
+  assert.equal(win.demo.feedCalls.length,1);
+  assert.equal(data[keys.feeds].length,1);
+  assert.equal(data[keys.favorites].length,7);
+});
+test('templates report a full library without discarding anything and the visual editor tracks title changes',async t=>{
+  const {win,el,click,input,data,keys}=await app(t,w=>{
+    w.demo.data[w.GP.keys.feeds]=Array.from({length:12},(_,i)=>w.GPFeeds.normalize({
+      id:'feed-'+String(i).padStart(8,'0'),url:'https://example.org/'+i,kind:'json'}));
+  });
+  click('templates');
+  assert(el('[data-pack="1"]').disabled);
+  el('[data-pane=import]').click();
+  const sample={view:{},groups:[],layout:[{id:leftFeed}],feeds:[{id:leftFeed,kind:'rss',url:'https://example.org/extra'}]};
+  input('.deck-paste textarea',JSON.stringify(win.GPDeckTransfer.create(sample,[],'Extra')));
+  assert(el('[data-deck=apply]').disabled);
+  assert.match(el('#validation').textContent,/容量/);
+  assert.equal(data[keys.feeds].length,12);
+  click('close');click('workspace');
+  el('.deck-cell[data-id=top]').click();
+  input('.ws-config input','Edited');
+  assert.equal(el('.deck-cell[data-id=top] span').textContent,'Edited');
+  assert.equal(el('.ws-row[data-id=top] span').textContent,'Edited');
 });

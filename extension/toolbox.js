@@ -157,5 +157,5 @@ globalThis.GPToolbox=(()=>{
     show(initial);
   }
 
-  return {open,tabs,controls:controls.load};
+  return {open,tabs,save,controls:controls.load};
 })();

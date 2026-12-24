@@ -35,6 +35,9 @@
   const editor=GPRuntime.bundle('workspace-editor.js','GPWorkspaceEditor');
   const feedEditor=GPRuntime.bundle('feed-form.js','GPFeedForm');
   const templates=GPRuntime.bundle('feed-templates.js','GPTemplatePicker');
+  const visual=GPRuntime.bundle('deck-visual.js','GPDeckVisual');
+  const transfer=GPRuntime.bundle('deck-transfer.js','GPDeckTransfer');
+  const hub=GPRuntime.bundle('deck-library.js','GPDeckLibrary');
   const groupCore=GPRuntime.bundle('feed-groups.js','GPFeedGroups');
   const groupView=GPRuntime.bundle('group-panel.js','GPGroupPanels');
   const groupEditor=GPRuntime.bundle('group-form.js','GPGroupForm');
@@ -286,7 +289,7 @@
   function customize() {
     const name=t('自定义工作台','Customize dashboard');
     return '<div class="ws-choices">'+button('templates',icon('plus',15)+'<span>'+t('模板','Templates')+'</span>',
-      t('数据源模板','Source templates'),'soft customize')+
+      t('模板与分享','Templates and sharing'),'soft customize')+
       button('workspace',icon('layout-grid',15)+'<span>'+t('自定义','Customize')+'</span>',name,'soft customize')+'</div>';
   }
   function periodBar(area) {
@@ -1112,14 +1115,16 @@
       case 'templates':
       case 'workspace': {
         const picker=action==='templates';
-        const missing=[...feedBundles,...(picker?[templates]:[editor,feedEditor,groupCore,groupEditor])].filter(b=>!b.ready());
+        const bundles=picker?[feedBundles[0],groupCore,visual,templates,transfer,hub]:
+          [...feedBundles,groupCore,visual,editor,feedEditor,groupEditor];
+        const missing=bundles.filter(b=>!b.ready());
         if(missing.length){
           try {await Promise.all(missing.map(b=>b.load()));}
           catch {return notice(t('组件加载失败，请重试','Failed to load. Retry.'));}
           if(current!==actionId||modal.open)return;
         }
         activeModal={type:action};
-        if(picker)GPTemplatePicker({modal,t,state:()=>({layout,feeds}),save:saveWorkspace});
+        if(picker)GPDeckLibrary({modal,t,state:()=>({layout,feeds,groups,view}),save:saveWorkspace});
         else GPWorkspaceEditor({modal,layout,view,t,save:saveWorkspace,feeds,groups,send,focusId:value,
           sample:id=>feedPanels?.sample(id)});
         break;
