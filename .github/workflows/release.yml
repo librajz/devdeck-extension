@@ -2,7 +2,7 @@ name: Publish extension release
 on:
   push:
     branches: [main]
-    paths: ['extension/**', 'package.json', 'package-lock.json', 'tools/package-extension.py', 'tools/publish-release.mjs', '.github/workflows/release.yml', 'CHANGELOG.md']
+    paths: ['extension/**', 'tests/**', 'package.json', 'package-lock.json', 'tools/package-extension.py', 'tools/publish-release.mjs', '.github/workflows/release.yml', 'CHANGELOG.md']
     tags: ['v*']
   workflow_dispatch:
     inputs:

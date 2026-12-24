@@ -152,6 +152,7 @@ test('settings show real indexing progress and conditional ETA without adding co
  assert.match(el('#metadata-progress').textContent,/4 小时/);
  assert.match(el('.metadata-caption').title,/不可访问：5/);
  assert.equal(el('#metadata-progress').querySelector('input'),null);
+ await until(()=>el('#release-info').textContent.includes('当前发布 1.0.0'));
 });
 test('one period for all three panels, filters, remote search and out-of-order replies',async t=>{
   const {win,el,all,click,input}=await app(t);
