@@ -213,7 +213,7 @@ def ingest(db, manifest, stream, config, now, deadline=None):
             "unattributedRecords": unassigned, "recoveredRecords": recovered}
 
 
-def snapshot(db, config, now):
+def snapshot(db, config, now, priorities=None):
     m = meta(db)
     zone = ZoneInfo(config["timeZone"])
     today = now.astimezone(zone).replace(hour=0, minute=0, second=0, microsecond=0)
@@ -235,15 +235,19 @@ def snapshot(db, config, now):
         period_unknown = {"stars": 0, "forks": 0}
         for kind, total in db.execute("SELECT kind,COUNT(*) FROM seen WHERE repo IS NULL AND at>=? GROUP BY kind", (int(start.timestamp()),)):
             period_unknown["forks" if kind else "stars"] = total
+        stars = sorted([list(r) for r in values if r[2]],key=lambda r:(-r[2],r[1]))
+        forks = sorted([list(r) for r in values if r[3]],key=lambda r:(-r[3],r[1]))
+        if priorities is not None:
+            priorities.extend(([r[0] for r in stars],[r[0] for r in forks]))
         result["periods"][key] = {"start": iso(start), "partial": parse(m["startedAt"]) > start or bool(gaps) or any(period_unknown.values()),
                                   "unattributed": period_unknown,
-                                  "stars": sorted([list(r) for r in values if r[2]], key=lambda r:(-r[2],r[1]))[:config["limit"]],
-                                  "forks": sorted([list(r) for r in values if r[3]], key=lambda r:(-r[3],r[1]))[:config["limit"]]}
+                                  "stars": stars[:config["limit"]],"forks":forks[:config["limit"]]}
     return result
 
 
 def run(config, state, output, now=None, manifest_reader=read_manifest, archive_opener=urllib.request.urlopen,
         remote_reader=read_json):
+    live = now is None
     now = now or datetime.now(UTC)
     max_hours = config.get("maxHoursPerRun", 8)
     if config.get("schema") != 1 or not 1 <= config.get("limit", 0) <= 1000 or parse(config["startedAt"]) > now or type(max_hours) is not int or not 1 <= max_hours <= 8:
@@ -288,17 +292,19 @@ def run(config, state, output, now=None, manifest_reader=read_manifest, archive_
                 counts[k] += v
             counts["hoursProcessed"] += 1
             cursor += timedelta(hours=1)
-        data = snapshot(db, config, now)
+        orders = []
+        current = datetime.now(UTC) if live else now
+        data = snapshot(db, config, current, orders)
         target = Path(output)
         target.mkdir(parents=True, exist_ok=True)
-        priority = {r[0] for period in data["periods"].values() for key in ("stars","forks") for r in period[key]}
-        data["metadataUpdate"] = catalog.hydrate(db, now, priority)
+        priority = {r[0] for period in data["periods"].values() for key in ("stars","forks") for r in period[key][:100]}
+        data["metadataUpdate"] = catalog.hydrate(db,current,priority,orders=orders,previous=remote)
         catalog.build(db, data, target)
         blob = json.dumps(data, ensure_ascii=False, separators=(",", ":")).encode()
         if len(blob) > JSON_LIMIT:
             raise ValueError("static JSON budget exceeded")
         (target/"snapshot.json").write_bytes(blob+b"\n")
-        status = {k:v for k,v in data.items() if k not in ("periods","repositories","trends")}
+        status = {k:v for k,v in data.items() if k not in ("periods","repositories","topicExtras","trends")}
         (target/"status.json").write_text(json.dumps(status, ensure_ascii=False, separators=(",", ":"))+"\n")
         counts.update(stateBytes=Path(state).stat().st_size, staticBytes=len(blob)+1)
         if counts["stateBytes"] > STATE_LIMIT:

@@ -74,7 +74,7 @@ class Catalog(unittest.TestCase):
             self.assertEqual(base64.b64decode(payload['variables']['ids'][0]).decode(),'010:Repository1')
             self.assertNotIn('mutation',payload['query'])
             return Reply(json.dumps({'data':{'nodes':[self.node(1)],'rateLimit':{'remaining':1000}}}).encode())
-        self.assertEqual(c.fetch_nodes([1],'synthetic',open_request)[1],1000)
+        self.assertEqual(c.fetch_nodes([1],'synthetic',open_request)[1]['remaining'],1000)
         with self.assertRaises(ValueError):c.fetch_nodes([1],'synthetic',lambda *a,**k:Reply(b'x'*(2*1024**2+1)))
 
     def test_secondary_rate_limit_persists_cooldown_and_does_not_retry(self):
@@ -89,5 +89,60 @@ class Catalog(unittest.TestCase):
         self.assertEqual(second['warning'],'rate')
         self.assertEqual(len(calls),1)
         with self.assertRaises(ValueError):c.fetch_nodes(list(range(101)),'synthetic')
+
+    def test_known_cold_repositories_do_not_reenter_the_initial_queue_every_six_hours(self):
+        c.hydrate(self.db,NOW,fetcher=lambda ids:([self.node(i) for i in ids],1000))
+        later=int(NOW.timestamp())+7*3600
+        self.assertEqual(c.queue(self.db,later),[])
+        self.assertEqual(c.queue(self.db,later,priority=[2]),[2])
+        self.assertEqual(set(c.queue(self.db,int(NOW.timestamp())+8*86400)),{1,2})
+
+    def test_event_priority_and_fair_lane_cover_every_repository_without_total_filters(self):
+        self.db.executemany("INSERT INTO repos VALUES(?,?,?)",[(i,f'small/repo{i}',i) for i in range(3,51)])
+        orders=[list(range(50,0,-1)),list(range(25,0,-1))]
+        chosen=c.queue(self.db,int(NOW.timestamp()),orders=orders)
+        self.assertEqual(chosen[0],50)
+        self.assertIn(1,chosen[:10])
+        self.assertEqual(set(chosen),set(range(1,51)))
+        self.assertEqual(len(chosen),50)
+
+    def test_all_twenty_topics_use_a_compatible_supplement_instead_of_silent_truncation(self):
+        def fetch(ids):
+            nodes=[self.node(i) for i in ids]
+            nodes[0]['repositoryTopics']={'nodes':[{'topic':{'name':f'topic-{i}'}} for i in range(20)],'pageInfo':{'hasNextPage':False}}
+            return nodes,1000
+        c.hydrate(self.db,NOW,fetcher=fetch)
+        data=a.snapshot(self.db,CONFIG,NOW);manifest=c.build(self.db,data,self.root)
+        self.assertEqual(manifest['metadataCompleteRepositories'],2)
+        self.assertEqual(manifest['metadataPendingFull'],0)
+        self.assertEqual(manifest['metadataPending'],1)
+        part=manifest['parts'][0]
+        legacy=json.loads(gzip.decompress((self.root/part['file']).read_bytes()))
+        extra=json.loads(gzip.decompress((self.root/part['extra']['file']).read_bytes()))
+        self.assertEqual(len(legacy[0]),14);self.assertEqual(len(legacy[0][4]),10)
+        self.assertEqual(extra['1'],[1,[f'topic-{i}' for i in range(10,20)]])
+        self.assertEqual(manifest['fullDecodedBytes'],manifest['decodedBytes']+part['extra']['decodedBytes'])
+
+    def test_local_hour_budget_stops_before_another_request(self):
+        stamp=int(NOW.timestamp())
+        c.write_meta(self.db,'metadataBudget',[[stamp,400]])
+        result=c.hydrate(self.db,NOW,fetcher=lambda ids:self.fail('quota must be checked first'))
+        self.assertEqual(result['warning'],'quota');self.assertEqual(result['requests'],0)
+        self.assertGreater(result['retryAt'],stamp)
+
+    def test_growing_queue_never_promises_a_fixed_completion_time(self):
+        stamp=int(NOW.timestamp())
+        c.write_meta(self.db,'metadataSamples',[{'at':stamp-600,'total':2,'new':10,'seconds':60},
+          {'at':stamp,'total':1000,'new':10,'seconds':60}])
+        result=c.estimate(self.db,stamp,{'requests':0})
+        self.assertEqual(result['status'],'growing');self.assertIsNone(result['etaHours'])
+
+    def test_serial_requests_pause_and_report_measured_cost(self):
+        self.db.executemany("INSERT INTO repos VALUES(?,?,?)",[(i,f'small/repo{i}',i) for i in range(3,252)])
+        pauses=[]
+        result=c.hydrate(self.db,NOW,fetcher=lambda ids:([self.node(i) for i in ids],
+          {'remaining':900,'cost':1,'limit':1000,'resetAt':int(NOW.timestamp())+3600}),pause=pauses.append)
+        self.assertEqual(result['requests'],3);self.assertEqual(result['points'],3)
+        self.assertEqual(pauses,[1,1]);self.assertEqual(result['newlyCompleted'],251)
 
 if __name__=='__main__':unittest.main()
