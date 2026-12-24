@@ -65,9 +65,36 @@ class Counters(unittest.TestCase):
 
     def test_conflicting_id_invalid_repo_and_future_dates_fail_closed(self):
         self.feed([event(1)])
-        for bad in [event(1,rid=2),event(2,name="../bad/path"),event(2,at="2027-01-01T00:00:00Z")]:
+        for bad in [event(1,rid=2),event(2,at="2027-01-01T00:00:00Z")]:
             with self.assertRaises(ValueError):self.feed([bad],hour="2026-12-23T18:00:00Z")
         self.assertEqual(self.db.execute("SELECT COUNT(*) FROM seen").fetchone()[0],1)
+
+    def test_real_fork_shape_without_repo_keeps_valid_counts_and_tracks_unknowns(self):
+        missing=event(1,kind="ForkEvent");missing["repo"]=None
+        out=self.feed([missing,event(2),missing])
+        self.assertEqual(out["additionsStored"],1)
+        self.assertEqual(out["unattributedRecords"],1)
+        data=a.snapshot(self.db,CONFIG,NOW)
+        self.assertEqual(data["periods"]["daily"]["stars"],[[1,"demo/repo1",1,0]])
+        self.assertEqual(data["unattributed"],{"stars":0,"forks":1})
+        fixed=self.feed([event(1,kind="ForkEvent")],hour="2026-12-23T18:00:00Z")
+        self.assertEqual(fixed["recoveredRecords"],1)
+        self.assertEqual(a.snapshot(self.db,CONFIG,NOW)["unattributed"]["forks"],0)
+        self.assertEqual(a.snapshot(self.db,CONFIG,NOW)["periods"]["daily"]["forks"][0][3],1)
+
+    def test_only_explicit_parent_recovers_fork_identity_and_decimal_ids_normalize(self):
+        missing=event(1,kind="ForkEvent");missing["repo"]={}
+        missing["payload"]["forkee"]={"id":99,"full_name":"child/fork","parent":{"id":"2","name":"source","full_name":"original/source"}}
+        self.assertEqual(a.repository(missing),(2,"original/source"))
+        del missing["payload"]["forkee"]["parent"]
+        self.assertEqual(a.repository(missing),(None,None))
+        self.assertEqual(a.repository(event(2,rid="3")),(3,"demo/repo3"))
+        self.assertEqual(a.repository(event(3,name="../bad/path")),(None,None))
+
+    def test_missing_event_id_still_fails_integrity_instead_of_deduplicating_under_None(self):
+        bad=event(1);bad["id"]=None
+        with self.assertRaisesRegex(ValueError,"invalid event id"):
+            self.feed([bad])
 
     def test_private_unstar_and_push_do_not_add(self):
         private=event(3);private["public"]=False

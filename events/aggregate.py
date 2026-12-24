@@ -57,6 +57,7 @@ def open_state(path, config, remote=None):
       CREATE TABLE IF NOT EXISTS meta(k TEXT PRIMARY KEY,v TEXT NOT NULL) WITHOUT ROWID;
       CREATE TABLE IF NOT EXISTS seen(id TEXT PRIMARY KEY,repo INTEGER,at INTEGER,kind INTEGER) WITHOUT ROWID;
       CREATE INDEX IF NOT EXISTS expiry ON seen(at);
+      CREATE INDEX IF NOT EXISTS unassigned ON seen(at,kind) WHERE repo IS NULL;
       CREATE TABLE IF NOT EXISTS daily(day TEXT,repo INTEGER,stars INTEGER,forks INTEGER,
                                       PRIMARY KEY(day,repo)) WITHOUT ROWID;
       CREATE TABLE IF NOT EXISTS repos(id INTEGER PRIMARY KEY,name TEXT,observed INTEGER);
@@ -108,6 +109,25 @@ class Bounded:
         return raw
 
 
+def repository(event):
+    """Return an attributable source repository, never mistake a child fork for its parent."""
+    candidates = [event.get("repo")]
+    if event.get("type") == "ForkEvent":
+        payload = event.get("payload") or {}
+        forkee = payload.get("forkee") if isinstance(payload, dict) else {}
+        if isinstance(forkee, dict):
+            candidates.append(forkee.get("parent"))
+    for repo in candidates:
+        if not isinstance(repo, dict):
+            continue
+        rid, name = repo.get("id"), repo.get("full_name") or repo.get("name")
+        if isinstance(rid, str) and re.fullmatch(r"[0-9]{1,19}", rid):
+            rid = int(rid)
+        if type(rid) is int and 0 < rid < 2**63 and isinstance(name, str) and NAME.fullmatch(name) and len(name) <= 202:
+            return rid, name
+    return None, None
+
+
 def ingest(db, manifest, stream, config, now, deadline=None):
     if manifest["compressedBytes"] > HOUR_LIMIT:
         raise ValueError("hour exceeds free resource budget")
@@ -116,7 +136,7 @@ def ingest(db, manifest, stream, config, now, deadline=None):
     retained = int(datetime.combine(now.astimezone(zone).date()-timedelta(days=31),
                                     datetime.min.time(), zone).timestamp())
     raw = Bounded(stream, HOUR_LIMIT)
-    count = decoded = added = 0
+    count = decoded = added = unassigned = recovered = 0
     observed = int(parse(manifest["hour"]).timestamp())
     db.execute("BEGIN IMMEDIATE")
     try:
@@ -146,19 +166,27 @@ def ingest(db, manifest, stream, config, now, deadline=None):
                     continue
                 if at > int(now.timestamp()) + 300:
                     raise ValueError("future event")
-                repo = event.get("repo") or {}
-                rid, name, eid = repo.get("id"), repo.get("name"), str(event.get("id", ""))
-                if type(rid) is not int or not 0 < rid < 2**63 or not NAME.fullmatch(str(name)) or len(name)>202:
-                    raise ValueError("invalid event repository")
+                rid, name = repository(event)
+                eid = event.get("id")
+                if type(eid) not in (str, int):
+                    raise ValueError("invalid event id")
+                eid = str(eid)
                 if not re.fullmatch(r"[A-Za-z0-9_-]{1,80}", eid):
                     raise ValueError("invalid event id")
                 k = int(kind == "ForkEvent")
                 old = db.execute("SELECT repo,at,kind FROM seen WHERE id=?", (eid,)).fetchone()
                 if old:
-                    if old != (rid, at, k):
+                    if old[1:] != (at, k) or old[0] is not None and rid is not None and old[0] != rid:
                         raise ValueError("conflicting event identity")
+                    if old[0] is not None or rid is None:
+                        continue
+                    db.execute("UPDATE seen SET repo=? WHERE id=?", (rid, eid))
+                    recovered += 1
+                else:
+                    db.execute("INSERT INTO seen VALUES(?,?,?,?)", (eid, rid, at, k))
+                if rid is None:
+                    unassigned += 1
                     continue
-                db.execute("INSERT INTO seen VALUES(?,?,?,?)", (eid, rid, at, k))
                 date = datetime.fromtimestamp(at, zone).date().isoformat()
                 db.execute("""INSERT INTO daily VALUES(?,?,?,?) ON CONFLICT(day,repo)
                            DO UPDATE SET stars=stars+excluded.stars,forks=forks+excluded.forks""",
@@ -179,7 +207,8 @@ def ingest(db, manifest, stream, config, now, deadline=None):
     except BaseException:
         db.rollback()
         raise
-    return {"eventsRead": count, "additionsStored": added, "compressedBytes": raw.size, "decodedBytes": decoded}
+    return {"eventsRead": count, "additionsStored": added, "compressedBytes": raw.size, "decodedBytes": decoded,
+            "unattributedRecords": unassigned, "recoveredRecords": recovered}
 
 
 def snapshot(db, config, now):
@@ -189,16 +218,23 @@ def snapshot(db, config, now):
     starts = {"daily": today, "weekly": today-timedelta(days=today.weekday()), "monthly": today.replace(day=1)}
     gaps = [r[0] for r in db.execute("SELECT hour FROM hours WHERE gaps=1 ORDER BY hour")]
     ingested = int(m["ingestedHours"])
+    unknown = {"stars": 0, "forks": 0}
+    for kind, total in db.execute("SELECT kind,COUNT(*) FROM seen WHERE repo IS NULL GROUP BY kind"):
+        unknown["forks" if kind else "stars"] = total
     result = {"schema": 1, "source": "OpenDigger public events", "startedAt": m["startedAt"],
               "generatedAt": iso(now), "cursor": m["cursor"], "ingestedHours": ingested,
               "collectedThrough": m["cursor"] if ingested else None, "timeZone": str(zone),
               "globalComplete": False, "coverage": "observed-public-events", "minuteGapHours": gaps,
-              "retentionDays": 32, "limit": config["limit"], "periods": {}}
+              "retentionDays": 32, "limit": config["limit"], "unattributed": unknown, "periods": {}}
     for key, start in starts.items():
         values = list(db.execute("""SELECT r.id,r.name,SUM(d.stars),SUM(d.forks) FROM daily d
                                    JOIN repos r ON r.id=d.repo WHERE d.day>=? GROUP BY r.id""",
                                  (start.date().isoformat(),)))
-        result["periods"][key] = {"start": iso(start), "partial": parse(m["startedAt"]) > start or bool(gaps),
+        period_unknown = {"stars": 0, "forks": 0}
+        for kind, total in db.execute("SELECT kind,COUNT(*) FROM seen WHERE repo IS NULL AND at>=? GROUP BY kind", (int(start.timestamp()),)):
+            period_unknown["forks" if kind else "stars"] = total
+        result["periods"][key] = {"start": iso(start), "partial": parse(m["startedAt"]) > start or bool(gaps) or any(period_unknown.values()),
+                                  "unattributed": period_unknown,
                                   "stars": sorted([list(r) for r in values if r[2]], key=lambda r:(-r[2],r[1]))[:config["limit"]],
                                   "forks": sorted([list(r) for r in values if r[3]], key=lambda r:(-r[3],r[1]))[:config["limit"]]}
     return result
@@ -207,11 +243,13 @@ def snapshot(db, config, now):
 def run(config, state, output, now=None, manifest_reader=read_manifest, archive_opener=urllib.request.urlopen,
         remote_reader=read_json):
     now = now or datetime.now(UTC)
-    if config.get("schema") != 1 or not 1 <= config.get("limit", 0) <= 1000 or parse(config["startedAt"]) > now:
+    max_hours = config.get("maxHoursPerRun", 8)
+    if config.get("schema") != 1 or not 1 <= config.get("limit", 0) <= 1000 or parse(config["startedAt"]) > now or type(max_hours) is not int or not 1 <= max_hours <= 8:
         raise ValueError("invalid collection configuration")
     remote = remote_reader(PREFIX+"status.json", missing=True)
     db = open_state(state, config, remote)
-    counts = {"hoursProcessed": 0, "eventsRead": 0, "additionsStored": 0, "compressedBytes": 0, "decodedBytes": 0}
+    counts = {"hoursProcessed": 0, "eventsRead": 0, "additionsStored": 0, "compressedBytes": 0, "decodedBytes": 0,
+              "unattributedRecords": 0, "recoveredRecords": 0}
     deadline = time.monotonic() + 1200
     try:
         retain(db, now, ZoneInfo(config["timeZone"]))
@@ -220,7 +258,9 @@ def run(config, state, output, now=None, manifest_reader=read_manifest, archive_
             if current["sha256"] != digest:
                 raise ValueError("archive revised: keep published results; rebuild requires review")
         cursor = parse(meta(db)["cursor"])
-        for _ in range(2):
+        for _ in range(max_hours):
+            if time.monotonic() > deadline - 120:
+                break
             if cursor >= now.replace(minute=0, second=0, microsecond=0):
                 break
             try:
@@ -236,7 +276,12 @@ def run(config, state, output, now=None, manifest_reader=read_manifest, archive_
             with archive_opener(request, timeout=30) as response:
                 if response.geturl() != url:
                     raise ValueError("unexpected archive redirect")
-                outcome = ingest(db, manifest, response, config, now, deadline)
+                try:
+                    outcome = ingest(db, manifest, response, config, now, deadline)
+                except TimeoutError:
+                    if not counts["hoursProcessed"]:
+                        raise
+                    break
             for k, v in outcome.items():
                 counts[k] += v
             counts["hoursProcessed"] += 1
