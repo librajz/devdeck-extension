@@ -117,6 +117,28 @@ globalThis.GPFeedGroups=(()=>{
     }
     return result;
   }
+  // Each mounted group retains at most three short results. Source arrays are replaced on update.
+  function projector(group){
+    const inputs=[],recent=new Map();
+    return (states,route=-1,now=Date.now())=>{
+      // Sliding windows can change even when no source has refreshed.
+      if(group.hours)return merge(group,states,route,now);
+      for(let i=0;i<group.members.length;i++){
+        const state=states.get(group.members[i]);
+        const rows=state?.rows,label=state?.feed.title||state?.feed.url;
+        const old=inputs[i];
+        if(old&&old.rows===rows&&old.label===label)continue;
+        inputs[i]={rows,label};
+        recent.clear();
+      }
+      let result=recent.get(route);
+      if(result)recent.delete(route);
+      else result=merge(group,states,route,now);
+      recent.set(route,result);
+      if(recent.size>3)recent.delete(recent.keys().next().value);
+      return result;
+    };
+  }
   const message=(code,t)=>({
     groupTitle:t('填写分组名称','Enter a group name'),
     members:t('至少选择一个有效来源','Select at least one valid source'),
@@ -130,5 +152,5 @@ globalThis.GPFeedGroups=(()=>{
     return {id,title,members,routes:[],sort:'date',mode:'list',showSource:true,include:'',exclude:'',
       match:'any',field:'text',min:'',hours:0,limit:10,dedupe:'link',routing:'multi'};
   }
-  return {normalize,merge,message,maxRoutes,draft};
+  return {normalize,merge,projector,message,maxRoutes,draft};
 })();

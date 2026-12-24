@@ -23,6 +23,11 @@ globalThis.GPFeedPanels=(()=>{
     permission:t('未授予此站点访问权','Site access not granted'),
     noResults:t('暂无内容','No entries')
   })[code]||t('读取失败，请检查配置','Check source settings');
+  const dates=new Map();
+  function dayLabel(date,locale){
+    if(!dates.has(locale))dates.set(locale,new Intl.DateTimeFormat(locale,{month:'short',day:'numeric'}));
+    return dates.get(locale).format(date);
+  }
   function content(feed,rows,t) {
     if(!rows?.length)return '<div class="feed-empty">'+message('noResults',t)+'</div>';
     const number=feed.mode==='number';
@@ -32,7 +37,7 @@ globalThis.GPFeedPanels=(()=>{
       const tag=href?'a':'div';
       const date=row.time!=null && Number.isFinite(row.time)?new Date(row.time):null;
       const stamp=date && Number.isFinite(date.getTime())?'<time title="'+esc(date.toLocaleString())+'">'+
-        esc(date.toLocaleDateString(t('zh-CN','en'),{month:'short',day:'numeric'}))+'</time>':'';
+        esc(dayLabel(date,t('zh-CN','en')))+'</time>':'';
       return '<'+tag+' class="feed-row"'+(href?' target="_blank" rel="noopener noreferrer" href="'+esc(href)+'"':'')+
         ' title="'+esc([row.title,row.summary,row.value].filter(Boolean).join(' · '))+'">'+
         (number?'<strong>'+value+'</strong>':'')+
@@ -54,8 +59,8 @@ globalThis.GPFeedPanels=(()=>{
     if(!allowed)GPFeeds.fail('permission');
   }
   function create({send,t,session,clock=Date.now}) {
-    const states=new Map();
-    let timer,groups,auto=true;
+    const states=new Map(),mapped=GPRuntime.flights();
+    let timer,groups,reads,auto=true;
     const compactKey=feed=>[feed.limit,feed.sort,feed.mode==='number'].join(':');
     const alive=state=>states.get(state.feed.id)===state;
     function paint(state) {
@@ -97,14 +102,33 @@ globalThis.GPFeedPanels=(()=>{
       }
       await session.set({[key]:saved}).catch(()=>{});
     }
-    async function load(state,force=false) {
-      if(state.loading||!alive(state))return;
-      const {feed,sig}=state,key=prefix+feed.id;
+    // Read the active keys in one storage round trip, including overlapping group refreshes.
+    function readSession(key){
+      if(!session)return;
+      if(!reads){
+        const keys=new Set();
+        const task=Promise.resolve().then(()=>{
+          reads=null;
+          return session.get([...keys]);
+        }).catch(()=>null);
+        reads={keys,task};
+      }
+      reads.keys.add(key);
+      return reads.task;
+    }
+    function load(state,force=false){
+      if(!alive(state))return;
+      if(state.loading)return state.pending;
       state.loading=true;
+      state.pending=update(state,force);
+      return state.pending;
+    }
+    async function update(state,force) {
+      const {feed,sig}=state,key=prefix+feed.id;
       state.error='';
       paint(state);
       try{
-        const cached=await session?.get(key).catch(()=>null);
+        const cached=await readSession(key);
         if(!alive(state))return;
         const saved=cached?.[key],now=clock();
         if(saved?.sig===sig && (!saved.compact||!state.grouped&&saved.compact===compactKey(feed)) &&
@@ -116,14 +140,16 @@ globalThis.GPFeedPanels=(()=>{
           if(!force && state.due>now)return;
           paint(state);
         }
-        const response=await send('query',{source:'feed',input:{url:feed.url}});
-        // Allow input and paints to run first, including when several feeds finish together.
-        if(globalThis.requestIdleCallback && response.text.length>32768)
-          await new Promise(resolve=>requestIdleCallback(()=>resolve(),{timeout:300}));
+        // Separate source IDs can share a mapping. The worker also joins URLs with different mappings.
+        const result=await mapped.run(sig,async()=>{
+          const response=await send('query',{source:'feed',input:{url:feed.url}});
+          if(globalThis.requestIdleCallback && response.text.length>32768)
+            await new Promise(resolve=>requestIdleCallback(()=>resolve(),{timeout:300}));
+          if(![...states.values()].some(s=>s.sig===sig))GPFeeds.fail('changed');
+          return {sig,ts:clock(),rows:GPFeedFormat.records(feed,response.text)};
+        });
         if(!alive(state))return;
-        const rows=GPFeedFormat.records(feed,response.text);
-        const result={sig,ts:clock(),rows};
-        state.rows=rows;
+        state.rows=result.rows;
         state.compact=undefined;
         state.ts=result.ts;
         state.due=result.ts+(feed.minutes||1440)*60000;
@@ -133,6 +159,7 @@ globalThis.GPFeedPanels=(()=>{
         state.due=clock()+Math.max(5,feed.minutes)*60000;
         if(state.ts && clock()-state.ts>=day){state.ts=0;state.rows=null;}
       }finally{
+        state.pending=null;
         state.loading=false;
         paint(state);
         schedule();
@@ -183,12 +210,13 @@ globalThis.GPFeedPanels=(()=>{
       const members=groups?.members(id);
       if(members)return Promise.all(members.map(member=>refresh(member)));
       const state=states.get(id);
-      if(!state||state.loading)return;
+      if(!state||allow&&state.loading)return;
       if(allow)try{await grant(state.feed);}catch(err){state.error='permission';paint(state);return;}
       return load(state,true);
     }
     function clear(reset=false) {
       clearTimeout(timer);
+      mapped.clear();
       if(!reset)groups?.clear();
       const previous=[...states.values()];
       states.clear();

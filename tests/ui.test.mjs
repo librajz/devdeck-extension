@@ -2052,3 +2052,34 @@ test('large feed cache remains bounded and never becomes a truncated aggregate',
   assert.equal(data[keys.groups].length,1);
   assert.equal(win.demo.calls.length,0);
 });
+
+test('group refresh keeps focused items during a pending request, then replaces results in both groups',async t=>{
+  const {win,el,all}=await app(t,w=>{
+    groupFixture(w,true);
+    const {keys}=w.GP;
+    const saved=w.demo.data[keys.groups];
+    saved[0].members=[leftFeed];
+    saved.push({...saved[0],id:'group-99990000',title:'Also news'});
+    w.demo.data[keys.workspace].push({id:saved[1].id});
+  });
+  await until(()=>all('.ws-group .feed-row').length===8);
+  const pending=Promise.withResolvers();
+  const send=win.chrome.runtime.sendMessage;
+  let calls=0;
+  win.chrome.runtime.sendMessage=msg=>{
+    if(msg.source!=='feed')return send(msg);
+    calls++;
+    return pending.promise;
+  };
+  const item=el('.ws-group .feed-row');
+  el('.ws-group [data-feed=refresh]').click();
+  item.focus();
+  await until(()=>all('.ws-group [data-feed=refresh]:disabled').length===2);
+  assert.equal(item,win.document.activeElement);
+  assert.equal(item,el('.ws-group .feed-row'));
+  pending.resolve({ok:true,value:{text:'<rss><channel><item><title>Updated</title></item></channel></rss>'}});
+  await until(()=>all('.ws-group .feed-row').length===2);
+  assert.equal(calls,1);
+  assert.deepEqual(all('.ws-group .feed-row b').map(n=>n.textContent),['Updated','Updated']);
+  assert.equal(all('.ws-group [data-feed=refresh]:disabled').length,0);
+});

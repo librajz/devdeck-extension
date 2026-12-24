@@ -15,7 +15,13 @@ globalThis.GPGroupPanels=({states,t,clock})=>{
     const busy=members.some(s=>s.loading);
     const bad=members.filter(s=>s.error);
     const available=members.filter(s=>s.rows);
-    const rows=GPFeedGroups.merge(group,states,route,clock());
+    const rows=view.project(states,route,clock());
+    // Preserve the list, scroll position and focus when only the refresh button changed.
+    if(rows.length&&view.visible===rows&&!bad.length&&!root.querySelector('.group-status')&&root.querySelector('.feed-rows')){
+      root.querySelector('[data-feed="refresh"]').disabled=busy;
+      return;
+    }
+    view.visible=rows;
     const tabs=group.routes.length?'<div class="group-tabs">'+
       [t('全部','All'),...group.routes.map(r=>r.name),t('其他','Other')].map((label,i)=>
         '<button type="button" data-route="'+(i-1)+'" aria-pressed="'+(route===i-1)+'" title="'+esc(label)+'">'+esc(label)+'</button>').join('')+'</div>':'';
@@ -63,7 +69,7 @@ globalThis.GPGroupPanels=({states,t,clock})=>{
       active.add(group.id);
       const old=views.get(group.id);
       const sig=JSON.stringify(group);
-      if(old?.sig!==sig)views.set(group.id,{group,route:-1,sig});
+      if(old?.sig!==sig)views.set(group.id,{group,route:-1,sig,project:GPFeedGroups.projector(group)});
       if(old?.sig!==sig||!document.getElementById(group.id)?.firstChild)queue(group.id);
     }
     for(const id of views.keys())if(!active.has(id))views.delete(id);
@@ -71,6 +77,7 @@ globalThis.GPGroupPanels=({states,t,clock})=>{
   function select(id,index){
     const view=views.get(id);
     if(!view||!Number.isInteger(index)||index< -1||index>view.group.routes.length)return;
+    if(view.route===index&&!view.group.hours)return;
     view.route=index;
     queue(id);
   }

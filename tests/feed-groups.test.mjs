@@ -74,3 +74,31 @@ test('an independent source limit or metric does not truncate records for the gr
   assert.deepEqual(titles(merge({include:'match',limit:1},-1,data(rows,[]))),['match']);
   assert.deepEqual(titles(rows),['lead','match','latest']);
 });
+
+test('mounted routes reuse only the three most recent results and invalidate on any dependency change',()=>{
+  const g=group({routes:[{name:'Tools',include:'tools'},{name:'Guide',include:'guide'}]});
+  const project=GPFeedGroups.projector(g);
+  const inputs=data([...states.get(a).rows],[...states.get(b).rows]);
+  const initial=project(inputs);
+  const tools=project(inputs,0);
+  assert.deepEqual(tools,GPFeedGroups.merge(g,inputs,0));
+  project(inputs,1);
+  assert.equal(project(inputs),initial);
+  project(inputs,2);
+  assert.notEqual(project(inputs,0),tools);
+  inputs.get(a).feed={...feeds[0],title:'Edited'};
+  assert.equal(project(inputs,0)[0].source,'Edited');
+  inputs.get(a).rows=[row('Different tools')];
+  assert.deepEqual(titles(project(inputs,0)),['Different tools']);
+  inputs.delete(a);
+  assert.deepEqual(project(inputs,0),[]);
+  inputs.set(a,states.get(a));
+  assert.deepEqual(project(inputs,0),tools);
+});
+test('sliding windows update at expiry and admit future entries only when their time arrives',()=>{
+  const project=GPFeedGroups.projector(group({hours:1}));
+  const inputs=data([row('Start','','',now),row('Next','','',now+3600001)],[]);
+  assert.deepEqual(titles(project(inputs,-1,now)),['Start']);
+  assert.deepEqual(titles(project(inputs,-1,now+3600001)),['Next']);
+  assert.deepEqual(titles(project(inputs,-1,now+7200002)),[]);
+});
