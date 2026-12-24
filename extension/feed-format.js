@@ -81,7 +81,7 @@ globalThis.GPFeedFormat=(()=>{
     if(data==null)fail('path');
     return Array.isArray(data)?data:[data];
   }
-  function parse(feed,body) {
+  function records(feed,body) {
     if(typeof body!=='string'||body.length>GPFeeds.maxBytes)fail('format');
     body=body.trim();
     const xml=feed.kind==='rss',rules=feed.rules;
@@ -90,7 +90,6 @@ globalThis.GPFeedFormat=(()=>{
     const maps=Object.fromEntries(keys.map(key=>[key,rules[key]?[fields(rules[key],xml)]:
       aliases[feed.kind][key].map(field=>[field])]));
     const rows=[],read=xml?xmlValue:get;
-    const limit=feed.mode==='number'?1:feed.limit;
     for(const record of source.slice(0,1000)){
       if(record==null)continue;
       const pick=key=>{
@@ -102,20 +101,26 @@ globalThis.GPFeedFormat=(()=>{
       const scalar=typeof record!=='object'?record:undefined;
       const title=text(pick('title')??(rules.title?null:scalar),160);
       const value=text(pick('value')??(rules.value?null:scalar),64);
-      if(feed.mode==='number'?!value:!title&&!value)continue;
+      if(!title&&!value)continue;
       const date=String(pick('date')??'').slice(0,72);
       const timestamp=/^\d{10,13}$/.test(date)?Number(date)*(date.length===10?1000:1):Date.parse(date);
       rows.push({title,value,link:link(pick('link'),feed.url),summary:text(pick('summary'),256),
         time:Number.isFinite(timestamp)?timestamp:null});
-      if(feed.sort==='source' && rows.length>=limit)break;
     }
     if(!rows.length&&source.length)fail('fields');
+    return rows;
+  }
+  function select(feed,records) {
+    const number=feed.mode==='number';
+    const rows=number?records.filter(row=>row.value):feed.sort==='source'?records:records.slice();
+    if(!rows.length&&records.length)fail('fields');
     if(feed.sort==='date')rows.sort((a,b)=>(b.time??-Infinity)-(a.time??-Infinity));
     if(feed.sort==='value'){
       const amount=row=>row.value&&Number.isFinite(Number(row.value))?Number(row.value):-Infinity;
       rows.sort((a,b)=>amount(b)-amount(a));
     }
-    return rows.slice(0,limit);
+    return rows.slice(0,number?1:feed.limit);
   }
-  return {parse,link};
+  const parse=(feed,body)=>select(feed,records(feed,body));
+  return {parse,records,select,link};
 })();

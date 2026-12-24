@@ -3,7 +3,7 @@
 globalThis.GPConfig = (() => {
   const keys = {
     settings: 'gitpulse.settings.v2', view: 'gitpulse.view.v2',
-    workspace: 'gitpulse.workspace.v1', feeds:'gitpulse.feeds.v1',
+    workspace: 'gitpulse.workspace.v1', feeds:'gitpulse.feeds.v1', groups:'devdeck.groups.v1',
     favorites: 'gitpulse.favorites.v2', watch: 'gitpulse.watch.v2',
     folders: 'gitpulse.folders.v3', snapshots: 'gitpulse.snapshots.v2',
     cache: 'gitpulse.results.v4.', history: 'gitpulse.history.v3',

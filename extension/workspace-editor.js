@@ -1,9 +1,14 @@
 'use strict';
 
 // Loaded only when editing. Mutate a detached draft; one storage write commits it.
-globalThis.GPWorkspaceEditor=({modal,layout,view,t,save,feeds=[],send,focusId})=>{
+globalThis.GPWorkspaceEditor=({modal,layout,view,t,save,feeds=[],groups=[],send,focusId,sample})=>{
   const {modules,cards,move,defaults,normalize,rows,definition,isFeed}=GPWorkspace;
   const sources=structuredClone(feeds);
+  const aggregates=groups.map(g=>{
+    try{return GPFeedGroups.normalize(g,sources);}
+    catch{return GPFeedGroups.draft(g.id,t('检查分组','Check group'));}
+  });
+  const aggregate=id=>aggregates.find(g=>g.id===id);
   const source=id=>sources.find(s=>s.id===id);
   const {esc,icon}=Graphic;
   const tools=GPToolbox.tabs(t),toolIds=tools.map(([id])=>id);
@@ -12,6 +17,7 @@ globalThis.GPWorkspaceEditor=({modal,layout,view,t,save,feeds=[],send,focusId})=
   let draft=structuredClone(layout),selected=draft[0]?.id,busy=false,drag;
   if(focusId && draft.some(entry=>entry.id===focusId))selected=focusId;
   const label=id=>{
+    if(aggregate(id))return aggregate(id).title||t('聚合分组','Feed group');
     const data=source(id);
     if(!data)return t(...definition(id).label);
     if(data.title?.trim())return data.title.trim();
@@ -31,13 +37,28 @@ globalThis.GPWorkspaceEditor=({modal,layout,view,t,save,feeds=[],send,focusId})=
   const root=modal.querySelector('article'),order=root.querySelector('.ws-order');
   const config=root.querySelector('.ws-config'),library=root.querySelector('.ws-library');
   const current=()=>draft.find(item=>item.id===selected);
-  const form=GPFeedForm({t,send,config,rename:renderList,remove:id=>{
-    sources.splice(sources.findIndex(s=>s.id===id),1);
+  const report=text=>root.querySelector('#validation').textContent=text;
+  function remove(id){
+    const owner=aggregates.find(g=>g.members.includes(id));
+    if(owner)return report(t('请先从分组中移除该源 · ','Remove this source from group first · ')+owner.title);
+    const collection=isFeed(id)?sources:aggregates;
+    collection.splice(collection.findIndex(s=>s.id===id),1);
     draft=draft.filter(entry=>entry.id!==id);
     selected=draft[0]?.id;
     root.querySelector('#validation').textContent='';
     paint('select');
-  }});
+  }
+  const form=GPFeedForm({t,send,config,rename:renderList,remove});
+  const groupForm=GPGroupForm({config,t,sources,label,rename:renderList,remove,report,
+    visible:id=>draft.some(item=>item.id===id),
+    hide:ids=>{draft=draft.filter(item=>!ids.includes(item.id));renderList();},
+    sample:id=>{
+      const feed=GPFeeds.normalize(source(id));
+      const sig=GPFeeds.signature(feed);
+      const preview=form.results().get(id);
+      const state=preview?.sig===sig?preview:sample(id);
+      if(state?.sig===sig)return {feed,rows:state.rows,compact:state.compact};
+    }});
   const cardNames=[['Star','star'],['Fork','git-fork'],[t('仓库','Repos'),'box'],[t('收藏','Saved'),'bookmark']];
   function renderList() {
     order.innerHTML=draft.map(({id,title},i)=>{
@@ -49,13 +70,16 @@ globalThis.GPWorkspaceEditor=({modal,layout,view,t,save,feeds=[],send,focusId})=
         tool('remove','x',t('移除 ','Remove ')+label(id))+'</div>';
     }).join('');
     const available=modules.list.filter(def=>!draft.some(item=>item.id===def.id));
-    available.push(...sources.filter(s=>!draft.some(entry=>entry.id===s.id)));
+    available.push(...[...sources,...aggregates].filter(s=>!draft.some(entry=>entry.id===s.id)));
     library.innerHTML=available.length?'<div class="ws-label">'+t('添加模块','Add modules')+'</div>'+
       available.map(({id})=>'<button type="button" data-edit="add" data-id="'+id+'">'+icon('plus',14)+'<span>'+esc(label(id))+'</span></button>').join(''):'';
     library.insertAdjacentHTML('beforeend','<div class="ws-label">'+t('新建数据源','New source')+
       '<small>'+sources.length+' / '+GPFeeds.maxSources+'</small></div>'+
       ['rss','json'].map(kind=>'<button type="button" data-edit="source" data-pick="'+kind+'"'+
-        (sources.length>=GPFeeds.maxSources?' disabled':'')+'>'+icon('plus',14)+(kind==='rss'?'RSS / Atom':'JSON API')+'</button>').join(''));
+        (sources.length>=GPFeeds.maxSources?' disabled':'')+'>'+icon('plus',14)+(kind==='rss'?'RSS / Atom':'JSON API')+'</button>').join('')+
+      '<button type="button" data-edit="group"'+(!sources.length||aggregates.length>=GPWorkspace.maxGroups?' disabled':'')+
+      ' title="'+(!sources.length?t('请先添加数据源','Add a source first'):aggregates.length+' / '+GPWorkspace.maxGroups)+'">'+
+      icon('folder',14)+t('聚合分组','Feed group')+'</button>');
   }
   function preview() {
     return '<div class="ws-map" aria-label="'+t('布局预览','Layout preview')+'">'+rows(draft).map(row=>
@@ -67,10 +91,12 @@ globalThis.GPWorkspaceEditor=({modal,layout,view,t,save,feeds=[],send,focusId})=
       '<button type="button" data-edit="'+key+'" data-pick="'+id+'" aria-pressed="'+
       (Array.isArray(value)?value.includes(id):id===value)+'">'+(symbol?icon(symbol,15):'')+name+'</button>').join('')+'</div></div>';
   }
-  function renderConfig() {
+  function renderConfig(initial) {
     const item=current();
-    if(item && source(item.id))return form.open(source(item.id),item);
     form.detach();
+    config.classList.remove('group-form');
+    if(item && source(item.id))return form.open(source(item.id),item);
+    if(item && aggregate(item.id))return groupForm.open(aggregate(item.id),item,initial);
     if(!item) {
       config.innerHTML='<div class="ws-blank">'+icon('layout-grid',26)+t('添加模块','Add a module')+'</div>';
       return;
@@ -89,9 +115,9 @@ globalThis.GPWorkspaceEditor=({modal,layout,view,t,save,feeds=[],send,focusId})=
     }
     config.innerHTML='<div class="ws-label">'+icon(def.icon,16)+label(id)+'</div>'+fields.join('')+preview();
   }
-  function paint(focus) {
+  function paint(focus,initial) {
     renderList();
-    renderConfig();
+    renderConfig(initial);
     if(focus && selected)order.querySelector('[data-id="'+selected+'"] [data-edit="'+focus+'"]')?.focus();
   }
   function reorder(from,to) {
@@ -101,7 +127,7 @@ globalThis.GPWorkspaceEditor=({modal,layout,view,t,save,feeds=[],send,focusId})=
   }
   root.oninput=e=>{
     root.querySelector('#validation').textContent='';
-    if(e.target.tagName!=='INPUT'||e.target.dataset.field)return;
+    if(e.target.tagName!=='INPUT'||e.target.dataset.field||e.target.dataset.groupInput)return;
     current().title=e.target.value;
     order.querySelector('[data-id="'+selected+'"] span').textContent=e.target.value.trim()||label(selected);
   };
@@ -119,6 +145,19 @@ globalThis.GPWorkspaceEditor=({modal,layout,view,t,save,feeds=[],send,focusId})=
     const item=current();
     switch(edit){
       case 'close':modal.close();return;
+      case 'group': {
+        if(!sources.length||aggregates.length>=GPWorkspace.maxGroups)return;
+        selected='group-'+crypto.randomUUID();
+        const members=sources.filter(f=>draft.some(entry=>entry.id===f.id)).map(f=>f.id);
+        const title=t('聚合分组 ','Feed group ')+(aggregates.length+1);
+        const group=GPFeedGroups.draft(selected,title,members);
+        aggregates.push(group);
+        draft.push({id:selected});
+        paint();
+        order.lastElementChild.scrollIntoView({block:'nearest'});
+        config.querySelector('[data-group-input=title]').select();
+        return;
+      }
       case 'source': {
         if(sources.length>=GPFeeds.maxSources)return;
         selected='feed-'+crypto.randomUUID();
@@ -130,29 +169,42 @@ globalThis.GPWorkspaceEditor=({modal,layout,view,t,save,feeds=[],send,focusId})=
         return;
       }
       case 'save':
-        const validated=[];
+        const validated=[],validGroups=[];
         for(const data of sources){
           try{validated.push(GPFeeds.normalize(data));}
           catch(err){
-            if(!draft.some(entry=>entry.id===data.id)){
+            if(!draft.some(entry=>entry.id===data.id)&&!aggregates.some(g=>g.members.includes(data.id))){
               const previous=feeds.find(feed=>feed.id===data.id);
               if(previous)validated.push(previous);
               continue;
             }
+            if(!draft.some(entry=>entry.id===data.id))draft.push({id:data.id});
             selected=data.id;
             paint('select');
             root.querySelector('#validation').textContent=GPFeedPanels.message(err.code,t);
             return;
           }
         }
+        for(const group of aggregates){
+          try{validGroups.push(GPFeedGroups.normalize(group,validated));}
+          catch(err){
+            if(!draft.some(entry=>entry.id===group.id))draft.push({id:group.id});
+            selected=group.id;
+            const section={route:'routes',emptyRoute:'routes',range:'filter',groupLimit:'style',
+              terms:group.routes.some(r=>r.include||r.exclude)?'routes':'filter'}[err.code];
+            paint('select',section);
+            report(GPFeedGroups.message(err.code,t));
+            return;
+          }
+        }
         busy=true;
         root.inert=true;
         try {
-          const next=normalize(draft,toolIds,validated);
+          const next=normalize(draft,toolIds,validated,validGroups);
           const changed={};
           for(const entry of next)if(metric[entry.id] && metric[entry.id]!==view[entry.id+'Metric'])
             changed[entry.id+'Metric']=metric[entry.id];
-          await save(next,changed,validated,form.results());
+          await save(next,changed,validated,form.results(),validGroups);
           modal.close();
         }catch{
           root.inert=false;busy=false;
@@ -165,7 +217,9 @@ globalThis.GPWorkspaceEditor=({modal,layout,view,t,save,feeds=[],send,focusId})=
         break;
       case 'add':draft.push({id});selected=id;break;
       case 'remove':
-        if(isFeed(id) && !source(id)?.url && !feeds.some(s=>s.id===id))sources.splice(sources.findIndex(s=>s.id===id),1);
+        if(isFeed(id) && !source(id)?.url && !feeds.some(s=>s.id===id)&&!aggregates.some(g=>g.members.includes(id)))
+          sources.splice(sources.findIndex(s=>s.id===id),1);
+        if(aggregate(id)&&!groups.some(g=>g.id===id))aggregates.splice(aggregates.findIndex(g=>g.id===id),1);
         draft.splice(index,1);
         if(selected===id)selected=(draft[index]||draft.at(-1))?.id;
         break;

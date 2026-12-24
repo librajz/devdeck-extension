@@ -1388,3 +1388,55 @@ a.feed-row:hover {background:var(--hover);color:var(--accent)}
   .ws-config.feed-form {padding:10px 12px}
   .ws-body:has(.feed-form) .ws-stack {flex:0 1 32%}
 }
+
+/* Local group rules and route tabs share the existing workspace editor. */
+.group-form .ws-picks:has(button:nth-child(4)) {grid-template-columns:repeat(4,minmax(0,1fr))}
+.group-form .feed-tabs {display:flex;background:var(--fill);padding:3px;border-radius:8px;gap:2px}
+.group-form .feed-tabs button {flex:1;min-width:0;background:transparent;border-color:transparent;color:var(--muted)}
+.group-form .feed-tabs button[aria-pressed=true] {background:var(--paper);color:var(--accent);box-shadow:var(--shadow)}
+.group-form .ws-option .ws-picks:only-child {margin:0}
+.group-sources {background:var(--paper);border:1px solid var(--line);border-radius:9px;overflow:hidden}
+.group-sources>div {display:flex;gap:2px;padding:3px 6px;align-items:center}
+.group-sources>div+div {border-top:1px solid var(--line)}
+.group-sources [data-g=member] {flex:1;min-width:0;justify-content:flex-start;padding:4px;gap:9px;font-size:13px}
+.group-sources [data-g=member] i {display:grid;place-items:center;width:16px;height:16px;border:1px solid var(--border);border-radius:5px;flex:none}
+.group-sources [aria-pressed=true] i {background:var(--primary);border-color:transparent;color:white}
+.group-sources [data-g=member] span,.group-tabs button,.feed-origin {min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.group-form [data-g=move],.group-form [data-g=deleteRoute] {width:25px;height:26px;flex:none;color:var(--muted)}
+.group-form [data-g=move]:enabled:hover,.group-sources [data-g=member]:hover {color:var(--accent);background:var(--hover)}
+.group-form [data-g=deleteRoute]:hover {color:var(--danger)}
+.group-sr {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+.group-form [data-g=hide],.group-form [data-g=preview] {font-size:12px;height:29px;color:var(--accent)}
+.group-form [data-g=hide] {align-self:flex-start;height:22px}
+.group-form [data-g=preview] {background:var(--paper);border:1px solid var(--active-line);margin-top:3px}
+.group-form .source-preview:not(:empty) {padding:7px 10px;color:var(--muted)}
+.group-form .source-preview .feed-row {padding:7px 0}
+.group-sample {padding-bottom:6px}
+.group-help {display:flex;flex-direction:column;align-items:center;gap:10px;text-align:center;padding:24px;color:var(--muted);font-size:13px}
+.route-edit {display:flex;gap:3px;align-items:flex-end}
+.route-edit label {flex:1;min-width:0}
+.route-edit button {margin-bottom:2px}
+.group-tabs {display:flex;align-items:center;gap:5px;overflow:auto;min-width:0;padding:0 var(--inset) 10px;scrollbar-width:thin}
+.group-tabs button {display:block;flex:none;max-width:150px;line-height:26px;padding:0 10px;border-radius:7px;font-size:12px;color:var(--muted);background:var(--fill)}
+.group-tabs button:hover,.group-tabs button[aria-pressed=true] {background:var(--active);color:var(--accent)}
+.group-tabs button[aria-pressed=true] {font-weight:600}
+.group-tabs button:focus-visible {outline-offset:-2px}
+.group-form .group-tabs {padding:1px;flex-wrap:wrap}
+.group-form .group-tabs button {max-width:135px;background:var(--paper);border:1px solid var(--line)}
+.group-form .group-tabs button[aria-pressed=true] {background:var(--active);border-color:var(--active-line)}
+.group-tabs [data-g=new] {display:flex;align-items:center;color:var(--accent);border-style:dashed}
+.group-status {font-size:12px;background:var(--canvas);color:var(--orange);padding:6px var(--inset);overflow-wrap:anywhere}
+.group-status summary {cursor:pointer}
+.group-issue {display:flex;align-items:center;flex-wrap:wrap;gap:4px 10px;padding-top:4px}
+.group-issue .link {font-size:12px;white-space:normal;word-break:break-all}
+.feed-origin {max-width:min(24%,144px);font-size:11px;color:var(--muted);background:var(--fill);padding:2px 6px;border-radius:5px}
+.feed-cards .feed-origin {max-width:44%}
+.ws-group .feed-row {gap:8px}
+.ws-group .feed-row strong {max-width:22%}
+.ws-group .feed-cards .feed-row {row-gap:7px}
+@media(max-width:520px) {
+  .group-form .ws-picks:has(button:nth-child(4)) {grid-template-columns:repeat(2,minmax(0,1fr))}
+  .ws-group .feed-row {gap:5px}
+  .ws-group .feed-origin {padding-inline:3px}
+  .group-form .feed-tabs button {white-space:nowrap;padding-inline:2px}
+}

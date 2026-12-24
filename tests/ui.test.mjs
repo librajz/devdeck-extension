@@ -19,7 +19,8 @@ const scripts=['extension/runtime.js','extension/config.js','extension/core.js',
   'extension/utilities.js','extension/network.js','extension/codec.js','extension/ip-panel.js','extension/codec-panel.js','extension/speed-panel.js',
   'extension/time-panel.js','extension/code-panel.js','extension/toolbox.js','extension/boards.js',
   'extension/workspace.js','extension/workspace-editor.js','extension/feed-core.js','extension/feed-format.js',
-  'extension/feed-panel.js','extension/feed-form.js','extension/feed-templates.js','tests/fixture.js','extension/newtab.js']
+  'extension/feed-panel.js','extension/feed-form.js','extension/feed-templates.js','extension/feed-groups.js',
+  'extension/group-panel.js','extension/group-form.js','tests/fixture.js','extension/newtab.js']
   .map(path=>new Script(read(path),{filename:resolve(path)}));
 async function app(t,prepare,eventBoards=false,ready=true) {
   // jsdom never loads subresources, and the only data source is the local fixture.
@@ -1881,4 +1882,173 @@ test('Templates restore hidden settings at capacity and do not overwrite failed 
   assert.equal(data[keys.workspace].at(-1).id,'feed-00000000');
   assert.equal(data[keys.feeds][0].limit,3);
   assert.equal(el('.ws-feed h2 span').textContent,'My source');
+});
+
+const leftFeed='feed-11110000',rightFeed='feed-22220000',groupId='group-11110000';
+function groupFixture(w,group=false){
+  const {keys}=w.GP;
+  const feeds=w.demo.data[keys.feeds]=[
+    w.GPFeeds.normalize({id:leftFeed,kind:'rss',url:'https://example.org/news.xml',title:'News',limit:1}),
+    w.GPFeeds.normalize({id:rightFeed,kind:'json',url:'https://example.org/articles',title:'Projects',limit:1,
+      rules:{items:'data.items',title:'name',value:'score',link:'url',summary:'author.name'}})
+  ];
+  w.demo.data[keys.workspace]=feeds.map(({id})=>({id}));
+  if(group){
+    w.demo.data[keys.groups]=[w.GPFeedGroups.normalize({id:groupId,title:'Combined',members:[leftFeed,rightFeed]},feeds)];
+    w.demo.data[keys.workspace]=[{id:groupId}];
+  }
+}
+test('group editor persists routed views over hidden sources, previews without fetching, and restores the same group',async t=>{
+  const {win,el,all,click,data,keys,input}=await app(t,w=>groupFixture(w));
+  const g=(action,key)=>el('[data-g="'+action+'"]'+(key==null?'':'[data-key="'+key+'"]')).click();
+  const set=(key,value)=>input('[data-group-input="'+key+'"]',value);
+  const press=action=>el('[data-edit="'+action+'"]').click();
+  await until(()=>all('.ws-feed .feed-row').length===2);
+  click('workspace');press('group');set('title','Tech <b>news</b>');
+  g('member',leftFeed);g('member',leftFeed);
+  assert.equal(el('[data-source-id]').dataset.sourceId,rightFeed);
+  g('move',1);
+  g('hide');g('tab','filter');set('exclude','轻量');g('match','all');
+  g('tab','routes');g('new');set('name','开发');g('source',rightFeed);set('include','项目, 解析');
+  g('field','title');g('new');set('name','文章');g('source',leftFeed);
+  g('move',-1);g('routing','first');
+  g('tab','members');g('member',leftFeed);
+  assert.match(el('#validation').textContent,/路由/);
+  g('tab','style');g('mode','cards');g('sort','value');g('dedupe','title');g('full','yes');g('showSource','yes');
+  set('limit',2);g('preview');
+  assert.equal(all('.source-preview .feed-row').length,2);
+  assert.equal(win.demo.feedCalls.length,2);
+  assert.equal(data[keys.groups],undefined);
+  press('save');
+  await until(()=>all('.ws-group .feed-row').length===2);
+  assert.equal(all('.ws-feed').length,1);
+  assert.equal(data[keys.feeds].length,2);
+  assert.equal(data[keys.workspace][0].full,true);
+  assert.equal(data[keys.groups][0].routes[0].name,'文章');
+  assert.equal(el('.ws-group .ws-head h2').textContent,'Tech <b>news</b>');
+  assert.equal(all('.ws-group .ws-head b').length,0);
+  assert.equal(el('.ws-group .feed-cards .feed-origin').textContent,'Projects');
+  el('[data-route="1"]').click();
+  await until(()=>el('[data-route="1"]').getAttribute('aria-pressed')==='true');
+  assert.equal(all('.ws-group .feed-row').length,1);
+  assert.match(el('.ws-group .feed-row').textContent,/解析/);
+  el('[data-route="0"]').click();
+  await until(()=>el('.ws-group .feed-origin').textContent==='News');
+  assert.equal(win.demo.feedCalls.length,2);
+  assert.equal(win.demo.calls.length,0);
+  el('.ws-group [data-feed=edit]').click();
+  g('tab','routes');g('deleteRoute');press('close');
+  assert.equal(data[keys.groups][0].routes.length,2);
+  click('workspace');press('remove');press('save');
+  await until(()=>all('.ws-group').length===0);
+  assert.equal(data[keys.groups].length,1);
+  click('workspace');el('[data-edit=add][data-id^=group-]').click();press('save');
+  await until(()=>all('.ws-group .feed-row').length===2);
+  assert.equal(data[keys.groups][0].routes.length,2);
+  el('.ws-group [data-feed=edit]').click();g('delete');g('delete');press('save');
+  await until(()=>data[keys.groups].length===0);
+  assert.equal(data[keys.feeds].length,2);
+});
+test('shared groups refresh each dependency once, scope failures and only request permission for the clicked host',async t=>{
+  const prompts=[];
+  const {win,el,all,click,keys,data}=await app(t,w=>{
+    groupFixture(w,true);
+    const saved=w.demo.data[w.GP.keys.groups];
+    saved.push({...saved[0],id:'group-22220000',members:[leftFeed],title:'Solo'});
+    w.demo.data[w.GP.keys.workspace].push({id:leftFeed},{id:saved[1].id});
+    w.demo.data[w.GP.keys.feeds][1].url='https://other.example.org/missing';
+    w.chrome.permissions={request:async request=>{prompts.push(request);return false;}};
+  });
+  await until(()=>all('.ws-group .feed-row').length===8);
+  assert.equal(win.demo.feedCalls.length,2);
+  assert.equal(all('.ws-group [data-grant]').length,1);
+  assert.equal(prompts.length,0);
+  el('.ws-group [data-grant]').click();
+  await until(()=>el('.group-status').textContent.includes('未授予'));
+  assert.deepEqual(structuredClone(prompts),[{origins:['https://other.example.org/*']}]);
+  click('refresh');
+  await until(()=>win.demo.feedCalls.length===4);
+  await until(()=>!el('.ws-group [data-feed=refresh]').disabled);
+  el('#group-22220000 [data-feed=refresh]').click();
+  await until(()=>win.demo.feedCalls.length===5);
+  assert.equal(win.demo.feedCalls.filter(url=>url.includes('missing')).length,2);
+  el('#'+leftFeed+' [data-feed=edit]').click();
+  el('[data-delete]').click();el('[data-delete]').click();
+  assert.match(el('#validation').textContent,/Combined/);
+  el('[data-edit=close]').click();
+  assert.equal(data[keys.feeds].length,2);
+});
+test('group editor rejects incomplete routes and invalid numbers, cancel keeps the original workspace',async t=>{
+  const {el,keys,data,input,click,all}=await app(t,w=>groupFixture(w,true));
+  const press=op=>el('[data-edit='+op+']').click();
+  const g=(op,key)=>el('[data-g='+op+']'+(key?'[data-key='+key+']':'')).click();
+  const set=(key,v)=>input('[data-group-input='+key+']',v);
+  click('workspace');press('group');press('save');
+  assert.match(el('#validation').textContent,/来源/);
+  g('member',leftFeed);g('tab','routes');g('new');press('save');
+  assert.match(el('#validation').textContent,/名称/);
+  set('name','X');g('preview');
+  assert.match(el('.source-preview').textContent,/关键词/);
+  set('exclude','测试');g('tab','style');set('limit',51);press('save');
+  assert.match(el('#validation').textContent,/50/);
+  set('limit',3);g('tab','filter');set('hours',-1);press('save');
+  assert.match(el('#validation').textContent,/小时/);
+  press('close');
+  assert.equal(data[keys.groups].length,1);
+  assert.equal(all('.ws-group').length,1);
+});
+test('group-only storage changes update another tab without refetch, corrupt configs can be repaired',async t=>{
+  let changed;
+  const {win,keys,data,all,click,el}=await app(t,w=>{
+    groupFixture(w,true);
+    w.chrome.storage.onChanged={addListener:fn=>{changed=fn;}};
+  });
+  // The two fixture sources share all four canonical article links.
+  await until(()=>all('.ws-group .feed-row').length===4);
+  const saved=data[keys.groups][0];
+  changed({[keys.groups]:{newValue:[{...saved,include:'解析',dedupe:'title',showSource:false}]}},'local');
+  await until(()=>all('.ws-group .feed-row').length===1);
+  assert.equal(all('.feed-origin').length,0);
+  assert.equal(win.demo.feedCalls.length,2);
+  changed({[keys.groups]:{newValue:[{...saved,members:['bad']}]}},'local');
+  await until(()=>el('.ws-group').textContent.includes('检查分组'));
+  click('workspace');
+  assert.equal(all('.group-sources [aria-pressed=true]').length,0);
+  el('[data-g=preview]').click();
+  assert.match(el('.source-preview').textContent,/来源/);
+});
+
+test('large feed cache remains bounded and never becomes a truncated aggregate',async t=>{
+  const session={},requests=[];
+  const {win,el,all,keys,data,click,input}=await app(t,w=>{
+    groupFixture(w);
+    w.demo.data[w.GP.keys.workspace]=[{id:rightFeed}];
+    w.chrome.storage.session={get:async()=>structuredClone(session),set:async o=>Object.assign(session,structuredClone(o)),
+      remove:async key=>delete session[key]};
+    const send=w.chrome.runtime.sendMessage;
+    w.chrome.runtime.sendMessage=async m=>{
+      if(m.source!=='feed')return send(m);
+      requests.push(m.input.url);
+      const items=Array.from({length:960},(_,i)=>({name:'Record '+i,score:i,url:'/item/'+i}));
+      return {ok:true,value:{text:JSON.stringify({data:{items}})}};
+    };
+  });
+  await until(()=>all('.feed-row').length===1);
+  assert.equal(requests.length,1);
+  assert.equal(Object.values(session)[0].rows.length,1);
+  assert.ok(Buffer.byteLength(JSON.stringify(session))<49152);
+  click('nav','favorites');click('nav','overview');
+  await until(()=>all('.feed-row').length===1);
+  assert.equal(requests.length,1);
+  click('workspace');el('[data-edit=group]').click();
+  el('[data-g=hide]').click();el('[data-g=tab][data-key=filter]').click();
+  input('[data-group-input=include]','Record 959');
+  el('[data-g=preview]').click();
+  assert.match(el('.source-preview').textContent,/暂无样本/);
+  el('[data-edit=save]').click();
+  await until(()=>all('.ws-group .feed-row').length===1);
+  assert.equal(el('.ws-group b').textContent,'Record 959');
+  assert.equal(requests.length,2);
+  assert.equal(data[keys.groups].length,1);
+  assert.equal(win.demo.calls.length,0);
 });

@@ -37,6 +37,7 @@ globalThis.GPFeedPanels=(()=>{
         ' title="'+esc([row.title,row.summary,row.value].filter(Boolean).join(' · '))+'">'+
         (number?'<strong>'+value+'</strong>':'')+
         '<span class="feed-text"><b>'+title+'</b>'+(feed.mode!=='list'&&row.summary?'<small>'+esc(row.summary)+'</small>':'')+'</span>'+
+        (row.source?'<span class="feed-origin" title="'+esc(row.source)+'">'+esc(row.source)+'</span>':'')+
         (value&&!number?'<strong>'+value+'</strong>':'')+stamp+'</'+tag+'>';
     }).join('')+'</div>';
   }
@@ -54,13 +55,17 @@ globalThis.GPFeedPanels=(()=>{
   }
   function create({send,t,session,clock=Date.now}) {
     const states=new Map();
-    let timer,auto=true;
+    let timer,groups,auto=true;
+    const compactKey=feed=>[feed.limit,feed.sort,feed.mode==='number'].join(':');
     const alive=state=>states.get(state.feed.id)===state;
     function paint(state) {
       if(!alive(state))return;
-      const {feed,rows,error,loading,ts}=state;
+      const {feed,loading,ts}=state;
+      groups?.update(feed.id);
       const container=document.getElementById(feed.id);
       if(!container)return;
+      let {error,rows}=state;
+      if(rows)try{rows=GPFeedFormat.select(feed,rows);}catch(err){rows=null;error=err.code;}
       const name=feed.title||host(feed);
       const time=ts?new Date(ts).toLocaleTimeString(t('zh-CN','en'),{hour:'2-digit',minute:'2-digit',hour12:false}):'';
       const button=(op,symbol,title)=>'<button type="button" data-feed="'+op+'" class="tool" aria-label="'+title+'" title="'+title+'"'+
@@ -79,11 +84,18 @@ globalThis.GPFeedPanels=(()=>{
       for(const s of states.values())if(!s.loading&&s.feed.minutes)next=Math.min(next,s.due);
       if(Number.isFinite(next))timer=setTimeout(run,Math.max(1000,next-clock()));
     }
-    async function cache(key,result) {
+    async function cache(key,result,feed) {
       if(!session)return;
-      if(new TextEncoder().encode(JSON.stringify(result)).length<=49152)
-        await session.set({[key]:result}).catch(()=>{});
-      else await session.remove(key).catch(()=>{});
+      const fits=entry=>entry.rows.length<=850&&new TextEncoder().encode(JSON.stringify(entry)).length<=49152;
+      let saved=result;
+      // A large mapping must not defeat the old standalone cache, or silently truncate a group.
+      if(!fits(saved)){
+        try{
+          saved={...result,compact:compactKey(feed),rows:GPFeedFormat.select(feed,result.rows)};
+          if(!fits(saved))return session.remove(key).catch(()=>{});
+        }catch{return session.remove(key).catch(()=>{});}
+      }
+      await session.set({[key]:saved}).catch(()=>{});
     }
     async function load(state,force=false) {
       if(state.loading||!alive(state))return;
@@ -95,7 +107,9 @@ globalThis.GPFeedPanels=(()=>{
         const cached=await session?.get(key).catch(()=>null);
         if(!alive(state))return;
         const saved=cached?.[key],now=clock();
-        if(saved?.sig===sig && saved.ts<=now && now-saved.ts<day && saved.ts>=(state.ts||0) && Array.isArray(saved.rows)){
+        if(saved?.sig===sig && (!saved.compact||!state.grouped&&saved.compact===compactKey(feed)) &&
+           saved.ts<=now && now-saved.ts<day && saved.ts>(state.ts||0) && Array.isArray(saved.rows)){
+          state.compact=saved.compact;
           state.ts=saved.ts;
           state.rows=saved.rows;
           state.due=state.ts+(feed.minutes||1440)*60000;
@@ -107,12 +121,13 @@ globalThis.GPFeedPanels=(()=>{
         if(globalThis.requestIdleCallback && response.text.length>32768)
           await new Promise(resolve=>requestIdleCallback(()=>resolve(),{timeout:300}));
         if(!alive(state))return;
-        const rows=GPFeedFormat.parse(feed,response.text);
+        const rows=GPFeedFormat.records(feed,response.text);
         const result={sig,ts:clock(),rows};
         state.rows=rows;
+        state.compact=undefined;
         state.ts=result.ts;
         state.due=result.ts+(feed.minutes||1440)*60000;
-        await cache(key,result);
+        await cache(key,result,feed);
       }catch(err){
         state.error=err.code||'format';
         state.due=clock()+Math.max(5,feed.minutes)*60000;
@@ -128,8 +143,11 @@ globalThis.GPFeedPanels=(()=>{
       for(const s of states.values())if(force||!s.due||auto&&s.feed.minutes&&s.due<=clock())load(s,force);
       schedule();
     }
-    function mount(feeds,enabled,previews) {
+    function mount(feeds,enabled,previews,aggregates=[]) {
       auto=enabled;
+      if(aggregates.length&&!groups)groups=GPGroupPanels({states,t,clock});
+      groups?.mount(aggregates);
+      const members=new Set(aggregates.flatMap(g=>g.members));
       const active=new Set(feeds.map(feed=>feed.id));
       for(const id of states.keys())if(!active.has(id))states.delete(id);
       for(const raw of feeds){
@@ -142,7 +160,7 @@ globalThis.GPFeedPanels=(()=>{
         }
         const sig=GPFeeds.signature(feed);
         let state=states.get(feed.id);
-        if(!state||state.sig!==sig){
+        if(!state||state.sig!==sig||state.compact&&(members.has(feed.id)||state.compact!==compactKey(feed))){
           state={sig,feed,due:0};
           states.set(feed.id,state);
         }
@@ -150,16 +168,20 @@ globalThis.GPFeedPanels=(()=>{
         if(preview?.sig===sig && preview.ts>(state.ts||0) && clock()-preview.ts<60000){
           state={...preview,feed};
           states.set(feed.id,state);
-          cache(prefix+feed.id,preview);
+          cache(prefix+feed.id,preview,feed);
         }
         if(state.ts&&!state.error)state.due=state.ts+(feed.minutes||1440)*60000;
+        const changed=state.feed.title!==feed.title;
+        state.grouped=members.has(feed.id);
         state.feed=feed;
-        paint(state);
+        if(changed||preview||document.getElementById(feed.id))paint(state);
       }
       run();
       schedule();
     }
     async function refresh(id,allow=false) {
+      const members=groups?.members(id);
+      if(members)return Promise.all(members.map(member=>refresh(member)));
       const state=states.get(id);
       if(!state||state.loading)return;
       if(allow)try{await grant(state.feed);}catch(err){state.error='permission';paint(state);return;}
@@ -167,15 +189,16 @@ globalThis.GPFeedPanels=(()=>{
     }
     function clear(reset=false) {
       clearTimeout(timer);
+      if(!reset)groups?.clear();
       const previous=[...states.values()];
       states.clear();
-      if(reset)for(const {feed,sig} of previous){
-        const next={feed,sig,due:0};
+      if(reset)for(const {feed,sig,grouped} of previous){
+        const next={feed,sig,grouped,due:0};
         states.set(feed.id,next);
         paint(next);
       }
     }
-    return {mount,refresh,run,clear};
+    return {mount,refresh,run,clear,route:(id,index)=>groups?.select(id,index),sample:id=>states.get(id)};
   }
   return {create,content,message,prompt,grant,prefix};
 })();

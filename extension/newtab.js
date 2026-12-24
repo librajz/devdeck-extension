@@ -35,18 +35,23 @@
   const editor=GPRuntime.bundle('workspace-editor.js','GPWorkspaceEditor');
   const feedEditor=GPRuntime.bundle('feed-form.js','GPFeedForm');
   const templates=GPRuntime.bundle('feed-templates.js','GPTemplatePicker');
+  const groupCore=GPRuntime.bundle('feed-groups.js','GPFeedGroups');
+  const groupView=GPRuntime.bundle('group-panel.js','GPGroupPanels');
+  const groupEditor=GPRuntime.bundle('group-form.js','GPGroupForm');
   const feedBundles=[GPRuntime.bundle('feed-core.js','GPFeeds'),GPRuntime.bundle('feed-format.js','GPFeedFormat'),
     GPRuntime.bundle('feed-panel.js','GPFeedPanels')];
-  let feeds=[],feedPanels,feedEpoch=0;
-  const activeFeeds=()=>view.nav!=='overview'?[]:feeds.filter(feed=>moduleFor(feed.id));
+  let feeds=[],groups=[],feedPanels,feedEpoch=0;
+  const readGroups=raw=>Array.isArray(raw)?raw.filter(g=>GPWorkspace.isGroup(g?.id)&&Array.isArray(g.members))
+    .slice(0,GPWorkspace.maxGroups):[];
   const readFeeds=raw=>Array.isArray(raw)?raw.filter(f=>GPWorkspace.isFeed(f?.id) &&
     (f.kind==='json'||f.kind==='rss') && typeof f.url==='string' && typeof f.title==='string' &&
     f.rules && typeof f.rules==='object').slice(0,12):[];
   const brandURL=new URL('icons/icon48.png',document.currentScript?.src||document.URL).href;
   const brand=size=>'<img alt="" width="'+size+'" height="'+size+'" src="'+esc(brandURL)+'">';
   let layout=GPWorkspace.defaults(),writingLayout=false;
-  const readLayout=raw=>GPWorkspace.normalize(raw,GPToolbox.tabs(t).map(([id])=>id),feeds);
+  const readLayout=raw=>GPWorkspace.normalize(raw,GPToolbox.tabs(t).map(([id])=>id),feeds,groups);
   const moduleFor=id=>layout.find(item=>item.id===id);
+  const hasFeeds=()=>view.nav==='overview'&&layout.some(({id})=>GPWorkspace.isFeed(id)||GPWorkspace.isGroup(id));
   const visible=()=>view.nav==='overview'?GPWorkspace.sources(layout,!!remote):view.nav==='apps'?['apps']:[];
   const attrs = (key,val) => ' data-'+key+'="'+esc(val)+'"';
   function button(action,body,title,cls='',value='',extra='') {
@@ -537,7 +542,7 @@
     const time=stamps.length ? new Date(Math.max(...stamps)).toLocaleTimeString(settings.uiLang,
       {hour:'2-digit',minute:'2-digit',hour12:false}):'';
     status.className=busy?'updating':needsAttention?'outdated':'';
-    status.textContent=busy?t('更新中…','Updating…'):!areas.length?(activeFeeds().length?'':t('本地数据','Local data')):
+    status.textContent=busy?t('更新中…','Updating…'):!areas.length?(hasFeeds()?'':t('本地数据','Local data')):
       needsAttention?t('部分数据未更新','Refresh incomplete'):time?t('更新于 ','Updated ')+time:'';
   }
   function quickPanel(item) {
@@ -558,6 +563,7 @@
   function dashboard() {
     const actions=visible().length||moduleFor('summary')?periodBar('overview'):'<div class="period-bar ws-local">'+customize()+'</div>';
     const drawModule=item=>{
+      if(GPWorkspace.isGroup(item.id))return '<section class="surface ws-feed ws-group" id="'+item.id+'"></section>';
       if(GPWorkspace.isFeed(item.id))return '<section class="surface ws-feed" id="'+item.id+'"></section>';
       if(item.id==='summary')return stats();
       if(item.id==='list')return table('list');
@@ -585,15 +591,17 @@
     refresh(reload);
     content(previews);
   }
-  async function saveWorkspace(next,changed,sources,previews) {
+  async function saveWorkspace(next,changed,sources,previews,nextGroups=groups) {
     const pending={[keys.workspace]:next};
     const previous=feeds;
     if(JSON.stringify(sources)!==JSON.stringify(previous))pending[keys.feeds]=sources;
+    if(JSON.stringify(groups)!==JSON.stringify(nextGroups))pending[keys.groups]=nextGroups;
     if(Object.keys(changed).length)pending[keys.view]={...view,...changed};
     writingLayout=true;
     try {
       await storage.set(pending);
       feeds=sources;
+      groups=nextGroups;
       if(pending[keys.feeds]) {
         const obsolete=previous.filter(f=>!feeds.some(s=>s.id===f.id && GPFeeds.signature(s)===GPFeeds.signature(f)));
         if(obsolete.length)await chrome.storage.session?.remove(obsolete.map(f=>GPFeedPanels.prefix+f.id)).catch(()=>{});
@@ -602,19 +610,31 @@
     }finally{writingLayout=false;}
   }
   async function mountFeeds(previews) {
-    const epoch=++feedEpoch,active=activeFeeds();
-    if(!active.length){feedPanels?.clear();return;}
-    if(!feedPanels){
-      try{await Promise.all(feedBundles.map(b=>b.load()));}
+    const epoch=++feedEpoch;
+    const selected=view.nav==='overview'?groups.filter(g=>moduleFor(g.id)):[];
+    if(!hasFeeds()){feedPanels?.clear();return;}
+    if(!feedPanels||selected.length&&!groupView.ready()){
+      const bundles=selected.length?[...feedBundles,groupCore,groupView]:feedBundles;
+      try{await Promise.all(bundles.map(b=>b.load()));}
       catch{
         if(epoch===feedEpoch)for(const node of document.querySelectorAll('.ws-feed'))
           node.innerHTML=empty(t('组件加载失败','Unable to load component'),'refresh',t('重试','Retry'));
         return;
       }
       if(epoch!==feedEpoch)return;
-      feedPanels=GPFeedPanels.create({send,t,session:chrome.storage.session});
+      feedPanels??=GPFeedPanels.create({send,t,session:chrome.storage.session});
     }
-    feedPanels.mount(active,settings.autoRefresh,previews);
+    const valid=[];
+    for(const raw of selected){
+      try{valid.push(GPFeedGroups.normalize(raw,feeds));}
+      catch{
+        const root=document.getElementById(raw.id);
+        if(root)root.innerHTML=empty(t('请检查分组配置','Check group settings'),'workspace',t('编辑','Edit'));
+      }
+    }
+    const members=new Set(valid.flatMap(group=>group.members));
+    const active=feeds.filter(f=>moduleFor(f.id)||members.has(f.id));
+    feedPanels.mount(active,settings.autoRefresh,previews,valid);
   }
   function content(previews) {
     busyIndicator();
@@ -1092,7 +1112,7 @@
       case 'templates':
       case 'workspace': {
         const picker=action==='templates';
-        const missing=[...(picker?[templates]:[editor,feedEditor]),...feedBundles].filter(b=>!b.ready());
+        const missing=[...feedBundles,...(picker?[templates]:[editor,feedEditor,groupCore,groupEditor])].filter(b=>!b.ready());
         if(missing.length){
           try {await Promise.all(missing.map(b=>b.load()));}
           catch {return notice(t('组件加载失败，请重试','Failed to load. Retry.'));}
@@ -1100,7 +1120,8 @@
         }
         activeModal={type:action};
         if(picker)GPTemplatePicker({modal,t,state:()=>({layout,feeds}),save:saveWorkspace});
-        else GPWorkspaceEditor({modal,layout,view,t,save:saveWorkspace,feeds,send,focusId:value});
+        else GPWorkspaceEditor({modal,layout,view,t,save:saveWorkspace,feeds,groups,send,focusId:value,
+          sample:id=>feedPanels?.sample(id)});
         break;
       }
       case 'drawer':
@@ -1137,7 +1158,7 @@
       case 'edit-word':editingWords=!editingWords;paintWords();break;
       case 'delete-word':await updateWords(value);break;
       case 'refresh':
-        if(activeFeeds().length){
+        if(hasFeeds()){
           if(feedPanels)feedPanels.run(true);
           else await mountFeeds();
           if(!visible().length)break;
@@ -1265,8 +1286,12 @@
   });
   document.addEventListener('click',event=>{
     const feedButton=event.target.closest('.ws-feed button');
+    if(feedButton?.hasAttribute('data-route')){
+      feedPanels?.route(feedButton.closest('.ws-feed').id,Number(feedButton.dataset.route));
+      return;
+    }
     if(feedButton && (feedButton.dataset.feed || feedButton.hasAttribute('data-grant'))){
-      const id=feedButton.closest('.ws-feed').id;
+      const id=feedButton.closest('[data-member]')?.dataset.member||feedButton.closest('.ws-feed').id;
       if(feedButton.dataset.feed==='edit')act({dataset:{action:'workspace',value:id}}).catch(report);
       else feedPanels?.refresh(id,feedButton.hasAttribute('data-grant')).catch(report);
       return;
@@ -1449,10 +1474,11 @@
   }
   async function init() {
     if (!storage) throw new Error('extension');
-    const saved=await storage.get([...library,keys.settings,keys.view,keys.live,keys.workspace,keys.feeds]);
+    const saved=await storage.get([...library,keys.settings,keys.view,keys.live,keys.workspace,keys.feeds,keys.groups]);
     live=saved[keys.live];
     ({settings,view,favorites,folders,words}=GP.state(saved));
     feeds=readFeeds(saved[keys.feeds]);
+    groups=readGroups(saved[keys.groups]);
     layout=readLayout(saved[keys.workspace]);
     refresh();draw();scheduleRefresh();
     checkRelease(false);
@@ -1463,9 +1489,10 @@
     }).catch(report);
     chrome.storage.onChanged?.addListener((changes,area)=>{
       if (area!=='local') return;
-      if((changes[keys.workspace]||changes[keys.feeds]) && !writingLayout){
+      if((changes[keys.workspace]||changes[keys.feeds]||changes[keys.groups]) && !writingLayout){
         const previous=feeds;
         if(changes[keys.feeds])feeds=readFeeds(changes[keys.feeds].newValue);
+        if(changes[keys.groups])groups=readGroups(changes[keys.groups].newValue);
         const next=readLayout(changes[keys.workspace]?changes[keys.workspace].newValue:layout);
         const updates={};
         const savedView=changes[keys.view]?.newValue;
@@ -1473,7 +1500,7 @@
           const key=id+'Metric';
           if(metrics.includes(savedView?.[key]) && view[key]!==savedView[key])updates[key]=savedView[key];
         }
-        if(Object.keys(updates).length||JSON.stringify(next)!==JSON.stringify(layout)||JSON.stringify(previous)!==JSON.stringify(feeds))
+        if(changes[keys.groups]||Object.keys(updates).length||JSON.stringify(next)!==JSON.stringify(layout)||JSON.stringify(previous)!==JSON.stringify(feeds))
           applyWorkspace(next,updates);
       }
       if (changes[keys.live]) {

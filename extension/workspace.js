@@ -13,16 +13,20 @@ globalThis.GPWorkspace=(()=>{
   ]);
   const defaults=()=>['summary','top','watch','list'].map(id=>({id}));
   const isFeed=id=>typeof id==='string' && /^feed-[a-f0-9-]{8,40}$/.test(id);
+  const isGroup=id=>typeof id==='string' && /^group-[a-f0-9-]{8,40}$/.test(id);
+  const maxGroups=8;
   const feedModule=Object.freeze({label:['数据源','Feed'],icon:'globe',short:true});
-  const definition=id=>isFeed(id)?feedModule:modules.get(id);
-  function normalize(raw,toolIds,feeds=[]) {
+  const groupModule=Object.freeze({label:['聚合分组','Feed group'],icon:'folder',short:true});
+  const definition=id=>isFeed(id)?feedModule:isGroup(id)?groupModule:modules.get(id);
+  function normalize(raw,toolIds,feeds=[],groups=[]) {
     if (!Array.isArray(raw)) return defaults();
     const found=new Map();
     for (const item of raw.slice(0,32)) {
       const id=item?.id;
       if (found.has(id))continue;
-      if (isFeed(id)) {
-        if (feeds.some(feed=>feed.id===id))found.set(id,item.full===true?{id,full:true}:{id});
+      if (isFeed(id)||isGroup(id)) {
+        const library=isFeed(id)?feeds:groups;
+        if (library.some(entry=>entry.id===id))found.set(id,item.full===true?{id,full:true}:{id});
         continue;
       }
       if (!modules.list.some(m=>m.id===id))continue;
@@ -72,5 +76,5 @@ globalThis.GPWorkspace=(()=>{
     layout.splice(to,0,layout.splice(from,1)[0]);
     return true;
   }
-  return {modules,cards,defaults,normalize,sources,rows,move,isFeed,definition};
+  return {modules,cards,defaults,normalize,sources,rows,move,isFeed,isGroup,maxGroups,definition};
 })();

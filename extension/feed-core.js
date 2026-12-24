@@ -47,6 +47,7 @@ globalThis.GPFeeds=(()=>{
     }
     return {id:raw.id,kind,title,url,limit,minutes,mode,sort,rules};
   }
-  const signature=feed=>JSON.stringify([feed.url,feed.kind,feed.rules,feed.limit,feed.sort,feed.mode==='number']);
+  // The session holds mapped records, independent of any panel's presentation.
+  const signature=feed=>JSON.stringify([feed.url,feed.kind,feed.rules]);
   return {keys,maxSources,maxBytes,fail,endpoint,fields,normalize,signature};
 })();

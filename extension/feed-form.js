@@ -27,8 +27,9 @@ globalThis.GPFeedForm=({t,send,config,remove,rename})=>{
       if(sample?.url!==feed.url){
         out.textContent='';return;
       }
-      const rows=GPFeedFormat.parse(feed,sample.text);
-      previews.set(feed.id,{sig:GPFeeds.signature(feed),rows,ts:sample.ts});
+      const records=GPFeedFormat.records(feed,sample.text);
+      const rows=GPFeedFormat.select(feed,records);
+      previews.set(feed.id,{sig:GPFeeds.signature(feed),rows:records,ts:sample.ts});
       out.innerHTML=content(feed,rows.slice(0,3),t);
     }catch(err){
       out.innerHTML='<div class="feed-status">'+esc(message(err.code,t))+

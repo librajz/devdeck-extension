@@ -3,7 +3,7 @@
   "name": "DevDeck — 开发者工作台",
   "short_name": "DevDeck",
   "version": "1.0.0",
-  "description": "自定义 Chrome 新标签页工作台。自由组合 GitHub 增量榜、RSS、Atom、JSON API、收藏和开发工具，支持模板、字段映射与拖拽排序。",
+  "description": "自定义 Chrome 新标签页工作台。聚合 RSS、Atom 和 JSON API，按规则分组、过滤和去重，自由组合 GitHub 增量榜、收藏与开发工具。",
   "homepage_url": "https://github.com/librajz/devdeck-extension",
   "icons": { "16":"icons/icon16.png", "32":"icons/icon32.png", "48":"icons/icon48.png", "128":"icons/icon128.png" },
   "action": { "default_title": "打开 DevDeck" },
