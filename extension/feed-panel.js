@@ -69,7 +69,7 @@ globalThis.GPFeedPanels=(()=>{
         '<span>'+esc(name)+'</span></h2><small title="'+esc(host(feed))+'">'+(loading?t('更新中','Loading'):time)+'</small>'+
         button('refresh','refresh-cw',t('刷新','Refresh'))+button('edit','pencil',t('配置数据源','Edit source'))+'</div>'+
         (error?'<div class="feed-status">'+esc(message(error,t))+(rows?t(' · 已缓存',' · Cached'):'')+
-          (error==='network'?prompt(feed,t):'')+'</div>':'')+
+          (error==='network'||error==='permission'?prompt(feed,t):'')+'</div>':'')+
         (rows?content(feed,rows,t):!error?'<div class="feed-empty">'+(loading?t('加载中…','Loading…'):t('刷新以加载','Refresh to load'))+'</div>':'');
     }
     function schedule(){

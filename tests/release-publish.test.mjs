@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {publishRelease} from '../tools/publish-release.mjs';
 
 const sha='a'.repeat(64);
-const options={tag:'v5.0.0',sha,repo:'librajz/gitpulse-extension',version:'5.0.0',
+const options={tag:'v5.0.0',sha,repo:'librajz/devdeck-extension',version:'5.0.0',
   files:['dist/gitpulse-extension-5.0.0.zip','dist/gitpulse-extension-5.0.0.zip.sha256']};
 const absent=()=>{throw {stderr:'HTTP 404: Not Found'};};
 test('manual release creates a missing tag at the tested commit and uploads only build outputs',()=>{

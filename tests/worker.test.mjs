@@ -35,7 +35,7 @@ test('packaged manifest links local scripts, CSS and all raster icons',()=>{
   const manifest=JSON.parse(readFileSync('extension/manifest.json'));
   assert.equal(manifest.manifest_version,3);
   assert.deepEqual(manifest.permissions,['storage','alarms']);
-  assert.deepEqual(manifest.host_permissions,['https://api.github.com/*','https://github.com/*','https://raw.githubusercontent.com/librajz/gitpulse-extension/*','https://ipwho.is/*','https://my.ippure.com/*','https://speed.cloudflare.com/*']);
+  assert.deepEqual(manifest.host_permissions,['https://api.github.com/*','https://github.com/*','https://raw.githubusercontent.com/librajz/devdeck-extension/*','https://ipwho.is/*','https://my.ippure.com/*','https://speed.cloudflare.com/*']);
   assert.deepEqual(manifest.optional_host_permissions,['https://*/*']);
   assert(!manifest.optional_permissions && !manifest.content_scripts);
   assert.match(manifest.content_security_policy.extension_pages,/connect-src 'self' https:;/);
@@ -216,7 +216,7 @@ test('static event messages share one anonymous result and never create local re
     periods:Object.fromEntries(['daily','weekly','monthly'].map(p=>[p,{start:new Date(now-3600000).toISOString(),
       partial:true,stars:[['1','public/observed',3,1]],forks:[['1','public/observed',3,1]]}]))};
   body.periods.daily.start=new Date(Date.parse(new Date(now+8*3600000).toISOString().slice(0,10)+'T00:00:00+08:00')).toISOString();
-  const w=worker(url=>{assert.equal(url,'https://raw.githubusercontent.com/librajz/gitpulse-extension/rankings/snapshot.json');return Response.json(body);});
+  const w=worker(url=>{assert.equal(url,'https://raw.githubusercontent.com/librajz/devdeck-extension/rankings/snapshot.json');return Response.json(body);});
   const input={events:true,period:'daily',metric:'stars',limit:50};
   w.data[w.keys.settings]={githubToken:'mock-credential'};
   const [a,b]=await Promise.all([w.message({type:'query',input}),w.message({type:'query',source:'events',input:{...input,metric:'forks'}})]);

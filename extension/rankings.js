@@ -2,7 +2,7 @@
 
 // One static snapshot, six locally selectable boards. Never falls back to candidate search.
 globalThis.GitRankings = (() => {
-  const url='https://raw.githubusercontent.com/librajz/gitpulse-extension/rankings/snapshot.json';
+  const url='https://raw.githubusercontent.com/librajz/devdeck-extension/rankings/snapshot.json';
   const key=['gitpulse','rankings','v1'].join('.');
   const maxBytes=2*1024*1024;
   const sourceDay=ms=>new Date(ms+8*3600000).toISOString().slice(0,10);

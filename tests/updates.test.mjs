@@ -6,7 +6,7 @@ function setup(reply,config={}) {
   let at=100000000,calls=0;
   const data={},requests=[];
   const storage={get:async()=>structuredClone(data),set:async x=>Object.assign(data,x)};
-  const body={tag_name:'v5.1.0',html_url:'https://github.com/librajz/gitpulse-extension/releases/tag/v5.1.0'};
+  const body={tag_name:'v5.1.0',html_url:'https://github.com/librajz/devdeck-extension/releases/tag/v5.1.0'};
   const service=create({storage,current:'5.0.0',clock:()=>at,request:async(url,options)=>{
     calls++;requests.push({url,options});return reply?reply(url,options):Response.json(body);
   },...config});
@@ -36,8 +36,8 @@ test('release checks deduplicate, cache one record and send no credentials',asyn
   a.advance(86400001);await a.service.check();assert.equal(a.calls,3);
 });
 test('1.0 release sequence discards the legacy preview cache without adding another stored record',async()=>{
-  const a=setup(()=>Response.json({tag_name:'v1.0.0',html_url:'https://github.com/librajz/gitpulse-extension/releases/tag/v1.0.0'}),{current:'1.0.0'});
-  a.data['gitpulse.releases.v1']={repo:'librajz/gitpulse-extension',at:100000000,status:'ok',latest:'5.0.0'};
+  const a=setup(()=>Response.json({tag_name:'v1.0.0',html_url:'https://github.com/librajz/devdeck-extension/releases/tag/v1.0.0'}),{current:'1.0.0'});
+  a.data['gitpulse.releases.v1']={repo:'librajz/devdeck-extension',at:100000000,status:'ok',latest:'5.0.0'};
   const result=await a.service.check();
   assert.equal(a.calls,1);assert.equal(result.latest,'1.0.0');assert(!result.available);
   assert.equal(Object.keys(a.data).length,1);assert.equal(a.data['gitpulse.releases.v1'].schema,2);
@@ -46,7 +46,7 @@ test('no release and current versions are valid states, not installation attempt
   const a=setup(()=>new Response('',{status:404}));
   const x=await a.service.check();assert.equal(x.status,'unpublished');assert(!x.available);
   await a.service.check();assert.equal(a.calls,1);
-  const b=setup(()=>Response.json({tag_name:'v5.0.0',html_url:'https://github.com/librajz/gitpulse-extension/releases/tag/v5.0.0'}));
+  const b=setup(()=>Response.json({tag_name:'v5.0.0',html_url:'https://github.com/librajz/devdeck-extension/releases/tag/v5.0.0'}));
   assert(!(await b.service.check()).available);
 });
 test('release failures retain known release, respect cooldown and retry after expiry',async()=>{
@@ -63,7 +63,7 @@ test('release failures retain known release, respect cooldown and retry after ex
 test('invalid, excessive, draft and foreign release responses never become update links',async()=>{
   for(const reply of [
     ()=>Response.json({tag_name:'v8.0.0',html_url:'https://evil.test/releases'}),
-    ()=>Response.json({tag_name:'v8.0.0',html_url:'https://github.com/librajz/gitpulse-extension/releases/tag/v8',prerelease:true}),
+    ()=>Response.json({tag_name:'v8.0.0',html_url:'https://github.com/librajz/devdeck-extension/releases/tag/v8',prerelease:true}),
     ()=>new Response('bad JSON'),
     ()=>new Response('x'.repeat(262145)),
     ()=>new Response('',{status:500}),
@@ -71,14 +71,14 @@ test('invalid, excessive, draft and foreign release responses never become updat
   ]){
     const a=setup(reply),x=await a.service.check();
     assert(['error','rate'].includes(x.status));assert(!x.available);
-    assert.equal(x.url,'https://github.com/librajz/gitpulse-extension/releases');
+    assert.equal(x.url,'https://github.com/librajz/devdeck-extension/releases');
     await a.service.check();assert.equal(a.calls,1);
   }
 });
 test('timeouts abort, future and foreign caches are ignored, storage failures surface',async()=>{
   const a=setup((u,{signal})=>new Promise((_,reject)=>signal.addEventListener('abort',()=>reject(Error('aborted')))),{timeout:5});
   assert.equal((await a.service.check()).status,'error');
-  for(const saved of [{repo:'librajz/gitpulse-extension',at:Infinity},{repo:'other/project',at:1}]){
+  for(const saved of [{repo:'librajz/devdeck-extension',at:Infinity},{repo:'other/project',at:1}]){
     const b=setup();b.data['gitpulse.releases.v1']=saved;
     assert.equal((await b.service.check()).status,'ok');assert.equal(b.calls,1);
   }

@@ -72,7 +72,7 @@ test('missing, oversized, malformed and incomplete catalog parts fail without Se
   const body=structuredClone(f.body);mutate(body);const urls=[];
   const service=GitEventSearch.create({request:async u=>{urls.push(u);return new Response(f.bytes);}});
   await assert.rejects(service.query(body,{terms:['AI'],limit:10}));
-  assert(urls.every(u=>u.startsWith('https://raw.githubusercontent.com/librajz/gitpulse-extension/rankings/catalog-')));
+  assert(urls.every(u=>u.startsWith('https://raw.githubusercontent.com/librajz/devdeck-extension/rankings/catalog-')));
  }
  const service=GitEventSearch.create({request:async()=>new Response('',{status:404})});
  await assert.rejects(service.query(f.body,{terms:['AI']}));

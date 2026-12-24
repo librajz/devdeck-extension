@@ -34,6 +34,7 @@
   const activeArea = () => view.nav==='apps' ? 'apps':'list';
   const editor=GPRuntime.bundle('workspace-editor.js','GPWorkspaceEditor');
   const feedEditor=GPRuntime.bundle('feed-form.js','GPFeedForm');
+  const templates=GPRuntime.bundle('feed-templates.js','GPTemplatePicker');
   const feedBundles=[GPRuntime.bundle('feed-core.js','GPFeeds'),GPRuntime.bundle('feed-format.js','GPFeedFormat'),
     GPRuntime.bundle('feed-panel.js','GPFeedPanels')];
   let feeds=[],feedPanels,feedEpoch=0;
@@ -279,7 +280,9 @@
   }
   function customize() {
     const name=t('自定义工作台','Customize dashboard');
-    return button('workspace',icon('layout-grid',15)+'<span>'+t('自定义','Customize')+'</span>',name,'soft customize');
+    return '<div class="ws-choices">'+button('templates',icon('plus',15)+'<span>'+t('模板','Templates')+'</span>',
+      t('数据源模板','Source templates'),'soft customize')+
+      button('workspace',icon('layout-grid',15)+'<span>'+t('自定义','Customize')+'</span>',name,'soft customize')+'</div>';
   }
   function periodBar(area) {
     const period=periodFor(area), now=Date.now(), all=period==='all';
@@ -836,10 +839,10 @@
       '</section>'+panel(3)+
       '<div class="about-brand">'+brand(36)+'<div><strong>DevDeck</strong><p>'+t('可自定义的开发者工作台','A customizable developer dashboard')+'</p></div></div>'+
       '<div class="about-links">'+[
-        ['https://github.com/librajz/gitpulse-extension','GitHub',t('源代码','Source code')],
-        ['https://github.com/librajz/gitpulse-extension/releases/tag/v1.0.0',t('当前发布','Current release'),t('下载安装包','Download')],
-        ['https://github.com/librajz/gitpulse-extension/issues',t('问题反馈','Issues'),t('反馈与建议','Feedback')],
-        ['https://github.com/librajz/gitpulse-extension/blob/main/docs/PRIVACY.md',t('隐私说明','Privacy'),t('数据与权限','Data and permissions')]
+        ['https://github.com/librajz/devdeck-extension','GitHub',t('源代码','Source code')],
+        ['https://github.com/librajz/devdeck-extension/releases/tag/v1.0.0',t('当前发布','Current release'),t('下载安装包','Download')],
+        ['https://github.com/librajz/devdeck-extension/issues',t('问题反馈','Issues'),t('反馈与建议','Feedback')],
+        ['https://github.com/librajz/devdeck-extension/blob/main/docs/PRIVACY.md',t('隐私说明','Privacy'),t('数据与权限','Data and permissions')]
       ].map(([url,title,description])=>'<a href="'+url+'" target="_blank" rel="noopener noreferrer"><strong>'+title+'</strong><small>'+description+' ↗</small></a>').join('')+'</div>'+
       '<div class="release-info" id="release-info" aria-live="polite">'+releaseBody()+'</div>'+
       '<small>'+t('同版本更新：覆盖原目录后重新加载扩展。','Same-version update: replace the original files, then reload the extension.')+'</small></section></div>';
@@ -1086,15 +1089,18 @@
       if (current!==actionId) return;
     }
     switch (action) {
+      case 'templates':
       case 'workspace': {
-        const missing=[editor,feedEditor,...feedBundles].filter(b=>!b.ready());
+        const picker=action==='templates';
+        const missing=[...(picker?[templates]:[editor,feedEditor]),...feedBundles].filter(b=>!b.ready());
         if(missing.length){
           try {await Promise.all(missing.map(b=>b.load()));}
           catch {return notice(t('组件加载失败，请重试','Failed to load. Retry.'));}
           if(current!==actionId||modal.open)return;
         }
-        activeModal={type:'workspace'};
-        GPWorkspaceEditor({modal,layout,view,t,save:saveWorkspace,feeds,send,focusId:value});
+        activeModal={type:action};
+        if(picker)GPTemplatePicker({modal,t,state:()=>({layout,feeds}),save:saveWorkspace});
+        else GPWorkspaceEditor({modal,layout,view,t,save:saveWorkspace,feeds,send,focusId:value});
         break;
       }
       case 'drawer':

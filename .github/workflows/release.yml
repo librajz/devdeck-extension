@@ -17,7 +17,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   release:
-    if: github.event.repository.private == false && github.repository == 'librajz/gitpulse-extension'
+    if: github.event.repository.private == false && github.repository == 'librajz/devdeck-extension'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:

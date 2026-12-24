@@ -18,7 +18,7 @@ STATE_LIMIT = 1024 ** 3
 JSON_LIMIT = 2 * 1024 ** 2
 HOUR_LIMIT = 1536 * 1024 ** 2
 DECODED_LIMIT = 8 * 1024 ** 3
-PREFIX = "https://raw.githubusercontent.com/librajz/gitpulse-extension/rankings/"
+PREFIX = "https://raw.githubusercontent.com/librajz/devdeck-extension/rankings/"
 TYPE = re.compile(rb'"type"\s*:\s*"(?:WatchEvent|ForkEvent)"')
 NAME = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
 

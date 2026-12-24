@@ -3,7 +3,7 @@
 // Read every catalog shard before ranking. No Search candidates or cumulative floors.
 globalThis.GitEventSearch = (() => {
   const periods=['daily','weekly','monthly'];
-  const prefix='https://raw.githubusercontent.com/librajz/gitpulse-extension/rankings/';
+  const prefix='https://raw.githubusercontent.com/librajz/devdeck-extension/rankings/';
   const amount=(r,p,m)=>r[8+periods.indexOf(p)*2+(m==='forks')];
   function matches(row,term) {
     const fields=[row[1],row[2],...row[4]].map(v=>v.toLowerCase());

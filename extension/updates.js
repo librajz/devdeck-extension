@@ -2,7 +2,7 @@
 
 // Release metadata only. Extension code is installed by the user or Chrome Web Store.
 globalThis.GitUpdates = (() => {
-  const repository='librajz/gitpulse-extension';
+  const repository='librajz/devdeck-extension';
   const key=['gitpulse','releases','v1'].join('.');
   function version(value) {
     const s=String(value || '').replace(/^v/,'');

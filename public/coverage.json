@@ -8,8 +8,8 @@
   "startedAt": "2026-12-23T17:09:48Z",
   "timeZone": "Asia/Shanghai",
   "retentionDays": 32,
-  "snapshotUrl": "https://raw.githubusercontent.com/librajz/gitpulse-extension/rankings/snapshot.json",
-  "statusUrl": "https://raw.githubusercontent.com/librajz/gitpulse-extension/rankings/status.json",
+  "snapshotUrl": "https://raw.githubusercontent.com/librajz/devdeck-extension/rankings/snapshot.json",
+  "statusUrl": "https://raw.githubusercontent.com/librajz/devdeck-extension/rankings/status.json",
   "limits": {
     "stateBytes": 1073741824,
     "jsonBytes": 2097152,

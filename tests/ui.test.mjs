@@ -19,7 +19,7 @@ const scripts=['extension/runtime.js','extension/config.js','extension/core.js',
   'extension/utilities.js','extension/network.js','extension/codec.js','extension/ip-panel.js','extension/codec-panel.js','extension/speed-panel.js',
   'extension/time-panel.js','extension/code-panel.js','extension/toolbox.js','extension/boards.js',
   'extension/workspace.js','extension/workspace-editor.js','extension/feed-core.js','extension/feed-format.js',
-  'extension/feed-panel.js','extension/feed-form.js','tests/fixture.js','extension/newtab.js']
+  'extension/feed-panel.js','extension/feed-form.js','extension/feed-templates.js','tests/fixture.js','extension/newtab.js']
   .map(path=>new Script(read(path),{filename:resolve(path)}));
 async function app(t,prepare,eventBoards=false,ready=true) {
   // jsdom never loads subresources, and the only data source is the local fixture.
@@ -148,6 +148,7 @@ test('CORS fallback only requests a specific HTTPS host from a direct user actio
   assert.equal(prompts.length,0);
   el('[data-grant]').click();
   await until(()=>el('.source-preview').textContent.includes('未授予'));
+  assert.equal(all('.source-preview [data-grant]').length,1);
   assert.deepEqual(structuredClone(prompts),[{origins:['https://news.example.org/*']}]);
   el('[data-edit=save]').click();
   await until(()=>all('.ws-feed [data-grant]').length);
@@ -366,6 +367,19 @@ test('workspace drag preview can cancel safely or commit with a pointer without 
   title.dispatchEvent(new win.KeyboardEvent('keydown',{key:'Enter',bubbles:true}));
   await until(()=>all('.listing h2 span')[0]?.textContent==='Code');
 });
+test('cold workspace schedules feed-core before the format decoder without async execution',async t=>{
+  const {all}=await app(t,w=>{
+    const id='feed-12345678';
+    w.demo.data[w.GP.keys.workspace]=[{id}];
+    w.demo.data[w.GP.keys.feeds]=[{id,kind:'rss',url:'https://example.org/news.xml',rules:{},title:'News'}];
+    w.GPFeeds=w.GPFeedFormat=w.GPFeedPanels=undefined;
+  });
+  const bundles=all('script[src*="/feed-"]');
+  assert.deepEqual(bundles.map(s=>s.src.split('/').pop()),['feed-core.js','feed-format.js','feed-panel.js']);
+  for(const script of bundles)assert.equal(script.async,false);
+  bundles[0].onerror();
+  await until(()=>all('.ws-feed button[data-action=refresh]').length>0);
+});
 test('workspace editor loads on demand and a delayed open cannot replace navigation',async t=>{
   const {win,el,all,click}=await app(t);
   const panel=win.GPWorkspaceEditor;
@@ -470,7 +484,7 @@ test('about lives in a separate settings tab with repository, release and privac
   assert.equal(all('.pref-tabs [role=tab]').length,4);
   click('pref-tab','3');
   assert(!el('#pref-3').hidden);assert(el('#pref-0').hidden);
-  assert(all('#pref-3 a').some(a=>a.href==='https://github.com/librajz/gitpulse-extension'));
+  assert(all('#pref-3 a').some(a=>a.href==='https://github.com/librajz/devdeck-extension'));
   assert(all('#pref-3 a').every(a=>a.rel.includes('noopener')));
   assert.match(el('#release-info').textContent,/DevDeck 1.0.0/);
   el('#pref-tab-3').dispatchEvent(new win.KeyboardEvent('keydown',{key:'ArrowRight',bubbles:true}));
@@ -943,7 +957,7 @@ test('release metadata checks on opening and manually, without installing code o
       if(m.type!=='release') return send(m);
       checks.push(m);
       return {ok:true,value:{status:'ok',current:'1.0.0',latest:m.force?'1.1.0':'1.0.0',
-        available:!!m.force,url:'https://github.com/librajz/gitpulse-extension/releases/tag/v1.1.0'}};
+        available:!!m.force,url:'https://github.com/librajz/devdeck-extension/releases/tag/v1.1.0'}};
     };
   });
   assert.equal(checks.length,1);
@@ -1814,4 +1828,57 @@ test('speed test only starts on request, switches profiles, shows a history and 
   assert.equal(cancelled,true);
   op('speed');
   assert.equal(el('.speed-status').textContent,'已停止');
+});
+
+test('Template library is inert until selected and saves once per new source',async t=>{
+  const {win,click,all,el,data,keys}=await app(t);
+  const calls=win.demo.calls.length;
+  click('templates');
+  assert.equal(all('.preset').length,9);
+  assert.equal(all('.preset').filter(el=>el.textContent.includes('可能需授权')).length,3);
+  assert.equal(win.demo.feedCalls.length,0);
+  assert.equal(data[keys.feeds],undefined);
+  for(const p of win.GPTemplates){
+    const button=el('[data-template="'+p.id+'"]');
+    button.click();button.click();
+    await until(()=>el('.templates #validation').textContent!=='');
+    assert.equal(el('[data-template="'+p.id+'"]').disabled,true,p.id+' '+el('.templates #validation').textContent);
+    assert(data[keys.feeds]?.some(f=>f.url===p.url),p.id);
+    const feed=data[keys.feeds].at(-1);
+    assert.equal(feed.kind,p.format==='JSON'?'json':'rss');
+    assert.deepEqual(feed.rules,structuredClone(p.rules));
+    assert.equal(feed.minutes,p.minutes);
+    assert.equal(data[keys.workspace].at(-1).id,feed.id);
+  }
+  assert.equal(win.demo.calls.length,calls);
+  assert.equal(win.demo.feedCalls.length,9);
+  assert.equal(all('.ws-feed').length,9);
+  assert.equal(new Set(data[keys.feeds].map(f=>f.id)).size,9);
+  assert.equal(data[keys.feeds].find(f=>f.url.includes('algolia')).rules.items,'hits');
+  click('close');
+  click('templates');
+  assert.equal(all('.preset:disabled').length,9);
+});
+
+test('Templates restore hidden settings at capacity and do not overwrite failed writes',async t=>{
+  const {win,click,el,all,data,keys}=await app(t,w=>{
+    w.demo.data[w.GP.keys.feeds]=Array.from({length:12},(_,i)=>w.GPFeeds.normalize({
+      id:'feed-'+String(i).padStart(8,'0'),kind:'rss',title:'My source',limit:3,
+      url:i?'https://example.org/'+i:w.GPTemplates[0].url
+    }));
+  });
+  click('templates');
+  assert.equal(all('.preset:disabled').length,8);
+  const set=win.chrome.storage.local.set;
+  win.chrome.storage.local.set=async()=>{throw Error('unavailable');};
+  el('[data-template=hn]').click();
+  await until(()=>el('.templates #validation').textContent.includes('重试'));
+  assert.equal(all('.ws-feed').length,0);
+  win.chrome.storage.local.set=set;
+  el('[data-template=hn]').click();
+  await until(()=>all('.ws-feed').length===1);
+  assert.equal(data[keys.feeds].length,12);
+  assert.equal(data[keys.workspace].at(-1).id,'feed-00000000');
+  assert.equal(data[keys.feeds][0].limit,3);
+  assert.equal(el('.ws-feed h2 span').textContent,'My source');
 });

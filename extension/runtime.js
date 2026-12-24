@@ -44,6 +44,8 @@ globalThis.GPRuntime=(()=>{
       if (ready()) return Promise.resolve();
       return loading.run(src,()=>new Promise((resolve,reject)=>{
         const script=document.createElement('script');
+        // Fetch in parallel, execute in insertion order (feed-format uses feed-core at startup).
+        script.async=false;
         script.src=src;
         script.onload=script.onerror=()=>{
           script.remove();

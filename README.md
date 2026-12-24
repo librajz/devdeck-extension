@@ -1,10 +1,10 @@
 <div align="center">
   <img src="extension/icons/icon128.png" width="64" height="64" alt="DevDeck 图标">
   <h1>DevDeck</h1>
-  <p>将 GitHub 增量榜、RSS、JSON API、收藏和开发工具组合成自己的 Chrome 工作台。</p>
+  <p>将 GitHub 增量榜、RSS、Atom、JSON API、收藏和开发工具组合成自己的 Chrome 工作台。</p>
 
-  [![验证](https://github.com/librajz/gitpulse-extension/actions/workflows/ci.yml/badge.svg)](https://github.com/librajz/gitpulse-extension/actions/workflows/ci.yml)
-  [下载安装包](https://github.com/librajz/gitpulse-extension/releases/tag/v1.0.0) · [功能](#功能) · [数据口径](#数据口径) · [开发](#开发) · [反馈](https://github.com/librajz/gitpulse-extension/issues)
+  [![验证](https://github.com/librajz/devdeck-extension/actions/workflows/ci.yml/badge.svg)](https://github.com/librajz/devdeck-extension/actions/workflows/ci.yml)
+  [下载安装包](https://github.com/librajz/devdeck-extension/releases/tag/v1.0.0) · [功能](#功能) · [数据口径](#数据口径) · [开发](#开发) · [反馈](https://github.com/librajz/devdeck-extension/issues)
 </div>
 
 ![DevDeck 总览](docs/images/overview.png)
@@ -15,7 +15,7 @@
 
 需要 Chrome 110 或更新版本，无需部署服务器。
 
-1. 从 [当前 Release](https://github.com/librajz/gitpulse-extension/releases/tag/v1.0.0) 下载 `gitpulse-extension-1.0.0.zip`，解压到固定目录。
+1. 从 [当前 Release](https://github.com/librajz/devdeck-extension/releases/tag/v1.0.0) 下载 `gitpulse-extension-1.0.0.zip`，解压到固定目录。
 2. 打开 `chrome://extensions/`，开启“开发者模式”。
 3. 点击“加载已解压的扩展程序”，选择包含 `manifest.json` 的目录。
 4. 打开新标签页即可使用。源码安装请选择仓库的 `extension/`。
@@ -24,6 +24,12 @@
 > 当前固定为 **1.0.0**，修复覆盖同一 Release。更新时下载新包、覆盖原目录，并重新加载原扩展条目；同版本不会触发版本号更新提示。保留原目录和扩展条目可沿用收藏与设置。
 
 ## 功能
+
+在总览右上角点 **模板**，选择卡片即可添加。模板包含少数派、IT之家、Hacker News 首页、V2EX、Vue、VS Code、DEV、Hacker News 热度和 Node.js。点击模块右上角的笔形按钮可调整字段、条数和刷新间隔。
+
+浏览模板库不会连接外站。添加后如果站点限制跨域读取，可在模块内选择「允许访问」并核对 Chrome 提示中的域名。移除过的模板可以一键恢复原配置。
+
+![数据源模板](docs/images/templates.png)
 
 在总览右上角点 **自定义**。拖动把手调整顺序，也可用上下按钮或方向键。选中模块后可修改标题、宽度或显示内容。点击「保存」应用布局，「取消」放弃修改。
 
@@ -48,7 +54,7 @@
 
 ![设置与关于](docs/images/settings.png)
 
-## 接入 RSS 和 JSON API
+## 接入 RSS、Atom 和 JSON API
 
 1. 打开「总览 → 自定义」，在「新建数据源」里选择 **RSS / Atom** 或 **JSON API**，填入名称和公开 HTTPS 地址。
 2. 点击「测试并预览」。常用字段留空可自动识别，修改映射会复用上次响应。配置多个源时，每个源可单独命名、排序和刷新。

@@ -31,7 +31,8 @@ globalThis.GPFeedForm=({t,send,config,remove,rename})=>{
       previews.set(feed.id,{sig:GPFeeds.signature(feed),rows,ts:sample.ts});
       out.innerHTML=content(feed,rows.slice(0,3),t);
     }catch(err){
-      out.innerHTML='<div class="feed-status">'+esc(message(err.code,t))+(err.code==='network'&&feed?prompt(feed,t):'')+'</div>';
+      out.innerHTML='<div class="feed-status">'+esc(message(err.code,t))+
+        ((err.code==='network'||err.code==='permission')&&feed?prompt(feed,t):'')+'</div>';
     }
   }
   async function test(allow) {

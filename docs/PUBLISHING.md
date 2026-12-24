@@ -2,7 +2,7 @@
 
 ## GitHub Release
 
-发布账号及目标仓库为 librajz/gitpulse-extension。按维护者要求，版本固定为 1.0.0，manifest 和 package.json 保持一致，不自动递增。
+发布账号及目标仓库为 librajz/devdeck-extension。按维护者要求，版本固定为 1.0.0，manifest 和 package.json 保持一致，不自动递增。
 
 每次修改完成先运行测试，在本地生成同名 ZIP 和 SHA-256，再提交整理后的公开源码。主分支中运行文件或发布脚本变动会触发 Release 工作流，重新测试和打包，覆盖当前 v1.0.0 Release 的 ZIP、校验文件与说明，不新增版本。发布前确认当前正式 Release 标签及 main 提交，防止覆盖其他版本；同步标签到本次验证的源码。不要把源码 ZIP、研究原始事件或浏览器数据混入扩展包。
 
