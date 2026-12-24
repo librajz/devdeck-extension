@@ -71,7 +71,7 @@ globalThis.GitDirect=(()=>{
         'records:'+connection+'(first:100'+after+',orderBy:{field:'+order+',direction:DESC}){'+
         'pageInfo{hasNextPage endCursor} '+(s.stars?'edges{starredAt}':'nodes{createdAt}')+'}}';
     });
-    return 'query GitPulseAdditions{'+fields.join(' ')+'}';
+    return 'query DevDeckAdditions{'+fields.join(' ')+'}';
   }
   function create({storage,request,clock=Date.now,timeout=6200}) {
     const pending=GPRuntime.flights(()=>pageCache.clear());

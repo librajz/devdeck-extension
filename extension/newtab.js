@@ -32,7 +32,13 @@
     list:'list',apps:'apps',top:'top',watch:'watch'
   };
   const activeArea = () => view.nav==='apps' ? 'apps':'list';
-  const visible = () => view.nav==='overview' ? ['top','watch','list'] : view.nav==='apps' ? ['apps'] : [];
+  const editor=GPRuntime.bundle('workspace-editor.js','GPWorkspaceEditor');
+  const brandURL=new URL('icons/icon48.png',document.currentScript?.src||document.URL).href;
+  const brand=size=>'<img alt="" width="'+size+'" height="'+size+'" src="'+esc(brandURL)+'">';
+  let layout=GPWorkspace.defaults(),writingLayout=false;
+  const readLayout=raw=>GPWorkspace.normalize(raw,GPToolbox.tabs(t).map(([id])=>id));
+  const moduleFor=id=>layout.find(item=>item.id===id);
+  const visible=()=>view.nav==='overview'?GPWorkspace.sources(layout,!!remote):view.nav==='apps'?['apps']:[];
   const attrs = (key,val) => ' data-'+key+'="'+esc(val)+'"';
   function button(action,body,title,cls='',value='',extra='') {
     return '<button type="button" class="'+cls+'" data-action="'+action+'"'+attrs('value',value)+
@@ -135,7 +141,7 @@
     const dark=document.documentElement.dataset.theme==='dark';
     const lightText=dark?t('切换为浅色','Use light theme'):t('切换为深色','Use dark theme');
     const refreshText=t('刷新','Refresh');
-    $('#bar').innerHTML=button('nav',icon('github',30,'brand')+'<b>GitPulse</b>','GitPulse · '+titles().overview,'brand','overview')+
+    $('#bar').innerHTML=button('nav',brand(30)+'<b>DevDeck</b>','DevDeck · '+titles().overview,'brand','overview')+
       '<form id="search" role="search">'+icon('search',17)+'<input id="q" type="search" maxlength="80" value="'+esc(query)+
       '" aria-label="'+ph+'" placeholder="'+ph+'" autocomplete="off"><kbd>/</kbd></form>'+
       '<div class="tools"><span id="status" role="status"></span>'+
@@ -263,6 +269,10 @@
       '<p>'+t('应用、语言及分类筛选仍按已获取仓库的增量排名，可能漏掉候选外的高增长仓库。≈ 表示周期或元数据不完整，— 表示暂无数据。','Apps, language and category filters still rank fetched candidates. ≈ marks incomplete periods or metadata; — means unavailable.')+'</p>');
     modal.querySelector('footer').remove();
   }
+  function customize() {
+    const name=t('自定义工作台','Customize dashboard');
+    return button('workspace',icon('layout-grid',15)+'<span>'+t('自定义','Customize')+'</span>',name,'soft customize');
+  }
   function periodBar(area) {
     const period=periodFor(area), now=Date.now(), all=period==='all';
     const start=GP.day(GP.periodStart(period,now));
@@ -273,8 +283,8 @@
       t('候选增量','Candidate growth');
     return '<div class="period-bar">'+segmented(area,'Period',Object.keys(days),label,'period')+
       '<span class="date-range">'+date+'</span>'+
-      button('method',(all?'':'<i class="verified-dot"></i>')+hint+icon('info',15),
-        t('排名说明','How rankings work'),'method-link')+'</div>';
+      (visible().length?button('method',(all?'':'<i class="verified-dot"></i>')+hint+icon('info',15),
+        t('排名说明','How rankings work'),'method-link'):'')+(area==='overview'?customize():'')+'</div>';
   }
   const brief=new Intl.NumberFormat('en-US',{notation:'compact',maximumFractionDigits:0});
   function countText(v) {
@@ -312,7 +322,9 @@
       top?.ts?ranked.length:'—',t('样本 ','Sample ')+items.length,[],t('查看仓库列表','Browse repositories')],
       ['bookmark',all?t('我的收藏','Favorites'):t('新增收藏','New favorites'),3,
         all?saved:signed(saved),all?t('本地收藏','Local'):totalText+favorites.length,series,t('查看收藏','View favorites')]);
-    return '<section class="summary">'+cards.map(([symbol,name,ci,value,sub,chart,title],i)=>
+    const chosen=moduleFor('summary')?.items||GPWorkspace.cards;
+    return '<section class="summary show-'+chosen.length+'">'+cards.map(([symbol,name,ci,value,sub,chart,title],i)=>
+      !chosen.includes(GPWorkspace.cards[i])?'':
       button('card','<div class="caption"><span>'+icon(symbol,17)+'</span>'+name+
         '</div><div class="amount"><strong>'+value+'</strong><small>'+sub+'</small></div>'+
         (chart.length>1?spark(chart,colors[ci],true):''),title,'card surface card-'+ci,String(i))).join('')+'</section>';
@@ -435,9 +447,9 @@
   const boardTitle=area=>area==='watch'?titles().keywords:t('热门榜单','Top repositories');
   function miniPanel(area) {
     const watch=area==='watch';
-    const title=boardTitle(area),p=panels[area];
+    const title=moduleFor(area)?.title||boardTitle(area),p=panels[area];
     const desc=sourceDescription(area);
-    const heading='<h2>'+icon(watch?'tag':'trophy',17)+title+'</h2>';
+    const heading='<h2 title="'+esc(title)+'">'+icon(watch?'tag':'trophy',17)+'<span>'+esc(title)+'</span></h2>';
     return '<section class="surface board '+area+'"><div class="board-head">'+heading+
       '<div class="board-meta">'+(watch?chipRow():'<div class="basis" title="'+esc(desc)+'"><span>'+
         esc(p?.checking?t('正在核对','Checking…'):desc.replace(/^.*? · /,''))+'</span></div>')+'</div>'+
@@ -458,7 +470,8 @@
     const clear=t('清除','Clear');
     const remoteLabel=remote?button('reset',icon('search',15)+'<span>'+esc(remote)+'</span>'+icon('x',14),
       t('退出搜索','Exit search'),'remote',area):'';
-    return '<section class="surface listing"><div class="toolbar">'+
+    const title=area==='list' && moduleFor('list')?.title;
+    return '<section class="surface listing">'+(title?'<div class="ws-head"><h2>'+icon('list',17)+'<span>'+esc(title)+'</span></h2></div>':'')+'<div class="toolbar">'+
       (remoteLabel||segmented(area,'Category',cats,category,'platforms'))+
       '<div class="table-controls">'+
       '<div class="tools">'+tool('filter-text','search',t('筛选当前列表','Filter this list'),'',filterOpen?'marked':'')+
@@ -516,12 +529,65 @@
     status.textContent=busy?t('更新中…','Updating…'):!areas.length?t('本地数据','Local data'):
       needsAttention?t('部分数据未更新','Refresh incomplete'):time?t('更新于 ','Updated ')+time:'';
   }
+  function quickPanel(item) {
+    const def=GPWorkspace.modules.get(item.id);
+    const heading='<div class="ws-head"><h2>'+icon(def.icon,17)+'<span>'+esc(item.title||t(...def.label))+'</span></h2>';
+    if(item.id==='tools'){
+      return '<section class="surface ws-tools">'+heading+'</div><div class="ws-shortcuts">'+GPToolbox.tabs(t)
+        .filter(([id])=>!item.items||item.items.includes(id)).map(([id,symbol,name])=>
+          button('utility',icon(symbol,18)+name,name,'',id)).join('')+'</div></section>';
+    }
+    const list=favorites.filter(r=>matches(r,query)).sort(item.sort==='stars'?
+      (a,b)=>(b.stars||0)-(a.stars||0):(a,b)=>b.addedAt-a.addedAt).slice(0,item.limit||3);
+    return '<section class="surface ws-favorites">'+heading+
+      button('nav',t('全部','All')+icon('chevron-right',14),t('查看收藏','View favorites'),'link','favorites')+'</div>'+
+      (list.map(r=>'<div class="ws-repo">'+repoLink(r)+countCell(r,'stars')+saveButton(r)+'</div>').join('')||
+      '<div class="ws-blank">'+esc(query?t('没有符合条件的收藏','No matching favorites'):t('暂无收藏','No favorites yet'))+'</div>')+'</section>';
+  }
+  function dashboard() {
+    const actions=visible().length||moduleFor('summary')?periodBar('overview'):'<div class="period-bar ws-local">'+customize()+'</div>';
+    const drawModule=item=>{
+      if(item.id==='summary')return stats();
+      if(item.id==='list')return table('list');
+      if(item.id==='top'||item.id==='watch')return miniPanel(item.id);
+      return quickPanel(item);
+    };
+    const items=remote && !moduleFor('list')?[{id:'list'},...layout]:layout;
+    const blocks=GPWorkspace.rows(items).map(row=>row.length===1?drawModule(row[0]):
+      '<div class="boards">'+row.map(drawModule).join('')+'</div>').join('');
+    return actions+(blocks||'<section class="surface ws-blank">'+button('workspace',icon('plus',16)+
+      t('添加模块','Add modules'),t('自定义工作台','Customize dashboard'),'soft')+'</section>');
+  }
+  function applyWorkspace(next,changed={}) {
+    const before=visible();
+    layout=next;
+    Object.assign(view,changed);
+    if(view.nav!=='overview')return;
+    if(!moduleFor('watch')){view.watchKeyword='';wordDraft=null;editingWords=false;}
+    if(!moduleFor('list')&&!remote){local='';filterOpen=false;}
+    const reload=visible().filter(area=>!before.includes(area)||changed[area+'Metric']);
+    for(const area of reload) {
+      if(area==='list')listPage=1;
+      else boardPage[area]=1;
+    }
+    refresh(reload);
+    content();
+  }
+  async function saveWorkspace(next,changed) {
+    const pending={[keys.workspace]:next};
+    if(Object.keys(changed).length)pending[keys.view]={...view,...changed};
+    writingLayout=true;
+    try {
+      await storage.set(pending);
+      applyWorkspace(next,changed);
+    }finally{writingLayout=false;}
+  }
   function content() {
     busyIndicator();
     const draft=view.nav==='apps' && $('#rule-editor');
     $('#content').classList.toggle('dual',periodFor(view.nav)!=='all');
     $('#content').style.setProperty('--limit',Math.min(10,Math.max(settings.topCount,settings.watchCount)));
-    $('#content').innerHTML = view.nav==='overview' ? periodBar('overview')+stats()+'<div class="boards">'+miniPanel('top')+miniPanel('watch')+'</div>'+table('list') :
+    $('#content').innerHTML = view.nav==='overview' ? dashboard() :
       view.nav==='apps' ? periodBar('apps')+table('apps') : manager();
     if (draft) mountRules(draft);
     revealWord();
@@ -558,8 +624,8 @@
         }
         if (area==='top' || area==='watch') {
           if (area==='top') {
-            $('.summary').outerHTML=stats();
-            $('.board.top').outerHTML=miniPanel(area);
+            if ($('.summary')) $('.summary').outerHTML=stats();
+            if ($('.board.top')) $('.board.top').outerHTML=miniPanel(area);
           } else {
             // Leave the active input, scroll position and any in-progress click intact.
             $('#watch-rows').innerHTML=rows('watch');
@@ -586,7 +652,7 @@
     refresh(area==='overview'?visible():[area],false,true);
     if (area==='top' || area==='watch') {
       schedulePaint(area);
-    } else if (area==='list') {
+    } else if (area==='list' && $('.listing') && moduleFor('list')) {
       $('.listing').outerHTML=table(area);
       revealPlatform();
     } else {
@@ -721,9 +787,9 @@
       '</div><input id="github-token" type="password" name="githubToken" maxlength="255" autocomplete="off" spellcheck="false" placeholder="'+
       (s.githubToken?t('已保存，留空保留','Saved, leave blank to keep'):t('可选，仅存本机','Optional, stored locally'))+'">'+
       '<div id="token-help" hidden><ol><li>'+t('打开 ','Open ')+
-      '<a href="https://github.com/settings/personal-access-tokens/new?name=GitPulse&expires_in=30" target="_blank" rel="noopener noreferrer">'+
+      '<a href="https://github.com/settings/personal-access-tokens/new?name=DevDeck&expires_in=30" target="_blank" rel="noopener noreferrer">'+
       t('GitHub 创建页面','the GitHub token page')+'</a>'+t('，选择 Fine-grained token。',' and choose a fine-grained token.')+'</li>'+
-      '<li>'+t('名称填 GitPulse，选择有效期，Resource owner 选自己。','Name it GitPulse, set an expiry and choose yourself as Resource owner.')+'</li>'+
+      '<li>'+t('名称填 DevDeck，选择有效期，Resource owner 选自己。','Name it DevDeck, set an expiry and choose yourself as Resource owner.')+'</li>'+
       '<li>'+t('Repository access 选 Public repositories。不增加私有仓库或写入权限。',
         'Choose Public repositories under Repository access. No private or write permissions are needed.')+'</li>'+
       '<li>'+t('点 Generate token，复制到此处并保存。','Generate the token, paste it here and save.')+'</li></ol>'+
@@ -736,7 +802,7 @@
       '<div class="maintenance">'+button('snapshot',icon('refresh-cw',14)+t('立即采集','Snapshot'),t('立即采集','Snapshot'),'soft')+
       button('clear',t('清除查询缓存','Clear cache'),t('保留快照、收藏和关键词','Keep history and library'),'soft')+'</div>'+
       '</section>'+panel(3)+
-      '<div class="about-brand">'+icon('github',36)+'<div><strong>GitPulse</strong><p>'+t('轻量 GitHub 看板与本地工具','A lightweight GitHub dashboard and local tools')+'</p></div></div>'+
+      '<div class="about-brand">'+brand(36)+'<div><strong>DevDeck</strong><p>'+t('可自定义的开发者工作台','A customizable developer dashboard')+'</p></div></div>'+
       '<div class="about-links">'+[
         ['https://github.com/librajz/gitpulse-extension','GitHub',t('源代码','Source code')],
         ['https://github.com/librajz/gitpulse-extension/releases/tag/v1.0.0',t('当前发布','Current release'),t('下载安装包','Download')],
@@ -765,7 +831,7 @@
       info?.status==='ok'?t('当前发布 ','Current release ')+info.latest:'';
     const link=info?.available?'<a class="link" href="'+esc(info.url)+'" target="_blank" rel="noopener noreferrer">'+
       t('查看更新','View release')+'</a>':'';
-    return '<div><strong>GitPulse '+esc(current)+'</strong><small>'+esc(status)+'</small></div>'+
+    return '<div><strong>DevDeck '+esc(current)+'</strong><small>'+esc(status)+'</small></div>'+
       '<div>'+link+button('check-release',t('检查更新','Check for updates'),t('检查更新','Check for updates'),'soft')+'</div>';
   }
   async function checkRelease(force) {
@@ -988,6 +1054,15 @@
       if (current!==actionId) return;
     }
     switch (action) {
+      case 'workspace':
+        if(!editor.ready()){
+          try {await editor.load();}
+          catch {return notice(t('组件加载失败，请重试','Failed to load. Retry.'));}
+          if(current!==actionId||modal.open)return;
+        }
+        activeModal={type:'workspace'};
+        GPWorkspaceEditor({modal,layout,view,t,save:saveWorkspace});
+        break;
       case 'drawer':
         if (narrow.matches) toggleNavigation(!document.body.classList.contains('show-nav'));
         else {view.collapsed=!view.collapsed;theme();toggleNavigation(false);persistView();}
@@ -1070,7 +1145,11 @@
         break;
       case 'card':
         if (value==='3') navigate('favorites');
-        else if (value==='2') $('.listing').scrollIntoView({behavior:'smooth'});
+        else if (value==='2') {
+          const target=$('.listing')||$('.board.top');
+          if(target)target.scrollIntoView({behavior:'smooth'});
+          else methodology();
+        }
         else if (view.topMetric!==metrics[+value]) {view.topMetric=metrics[+value];change('top');}
         break;
       case 'reset':
@@ -1163,13 +1242,14 @@
       const submitButton=event.target.querySelector('[type=submit]');
       submitButton.disabled=true;
       save(event.target).catch(report).finally(()=>submitButton.disabled=false);
-    } else if (event.target.id==='search' && visible().length) {
+    } else if (event.target.id==='search' && view.nav!=='favorites') {
       remote=clean(query);
       local=query='';filterOpen=false;
       $('#q').value='';
       if (view.nav==='overview') {
-        $('#top-rows').innerHTML=rows('top');
-        $('#watch-rows').innerHTML=rows('watch');
+        if($('#top-rows'))$('#top-rows').innerHTML=rows('top');
+        if($('#watch-rows'))$('#watch-rows').innerHTML=rows('watch');
+        if(!moduleFor('list')&&!remote){content();return;}
       }
       change(activeArea());
       $('.listing').scrollIntoView({behavior:'smooth'});
@@ -1199,8 +1279,14 @@
       listPage=1;
       boardPage.top=boardPage.watch=1;
       query=event.target.value;
-      if (!visible().length) content();
-      else for (const area of visible()) $('#'+area+'-rows').innerHTML=rows(area);
+      if (view.nav==='favorites') content();
+      else {
+        for(const area of visible()){
+          const target=$('#'+area+'-rows');
+          if(target)target.innerHTML=rows(area);
+        }
+        if($('.ws-favorites'))$('.ws-favorites').outerHTML=quickPanel(moduleFor('favorites'));
+      }
     }
     if (event.target.name==='name' && activeModal?.type==='favorite') {
       for (const el of modal.querySelectorAll('.chip')) el.classList.toggle('selected',el.dataset.value===event.target.value.trim());
@@ -1280,7 +1366,7 @@
     ({favorites,folders,words}=fresh);
     updateFavorites(live?.rows);
     if (view.watchKeyword && !words.includes(view.watchKeyword)) view.watchKeyword='';
-    if (view.nav==='overview' && before!==JSON.stringify(words)) refresh(['watch']);
+    if (visible().includes('watch') && before!==JSON.stringify(words)) refresh(['watch']);
     if (!folders.includes(view.favoriteCategory)) view.favoriteCategory='all';
     sidebar();content();
   }
@@ -1309,21 +1395,34 @@
   }
   async function init() {
     if (!storage) throw new Error('extension');
-    const saved=await storage.get([...library,keys.settings,keys.view,keys.live]);
+    const saved=await storage.get([...library,keys.settings,keys.view,keys.live,keys.workspace]);
     live=saved[keys.live];
     ({settings,view,favorites,folders,words}=GP.state(saved));
+    layout=readLayout(saved[keys.workspace]);
     refresh();draw();scheduleRefresh();
     checkRelease(false);
     if (favorites.length) storage.get(keys.totals).then(data=>{
       updateFavorites(data[keys.totals]);
       if (view.nav==='favorites') content();
+      if ($('.ws-favorites')) $('.ws-favorites').outerHTML=quickPanel(moduleFor('favorites'));
     }).catch(report);
     chrome.storage.onChanged?.addListener((changes,area)=>{
       if (area!=='local') return;
+      if(changes[keys.workspace] && !writingLayout){
+        const next=readLayout(changes[keys.workspace].newValue);
+        const updates={};
+        const savedView=changes[keys.view]?.newValue;
+        for(const {id} of next) {
+          const key=id+'Metric';
+          if(metrics.includes(savedView?.[key]) && view[key]!==savedView[key])updates[key]=savedView[key];
+        }
+        if(Object.keys(updates).length||JSON.stringify(next)!==JSON.stringify(layout))applyWorkspace(next,updates);
+      }
       if (changes[keys.live]) {
         live=changes[keys.live].newValue;
         updateFavorites(live?.rows);
         if (view.nav==='favorites') content();
+        if ($('.ws-favorites')) $('.ws-favorites').outerHTML=quickPanel(moduleFor('favorites'));
         for (const id of visible()) {
           const p=panels[id];
           if (p?.loading || !p?.ts || !p.items.some(r=>live?.rows[r.fullName]?.[4]>(r.observedAt??p.ts))) continue;
@@ -1350,6 +1449,6 @@
   }
   init().catch(()=>{
     if (!appReady) $('#content').innerHTML='<section class="surface empty">'+
-      (storage?'无法读取扩展数据，请重新加载标签页。':'请在 Chrome 扩展管理页加载已解压的 GitPulse 文件夹。')+'</section>';
+      (storage?'无法读取扩展数据，请重新加载标签页。':'请在 Chrome 扩展管理页加载已解压的 DevDeck 文件夹。')+'</section>';
   });
 })();

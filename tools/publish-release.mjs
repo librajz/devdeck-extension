@@ -41,10 +41,10 @@ export function publishRelease({tag,sha,repo,version,files,run,replaceCurrent=fa
       }
     }
     run(['release','upload',tag,...files,'--repo',repo,'--clobber']);
-    run(['release','edit',tag,'--repo',repo,'--latest',...(replaceCurrent?['--notes-file','CHANGELOG.md']:[])]);
+    run(['release','edit',tag,'--repo',repo,'--latest',...(replaceCurrent?['--title','DevDeck '+tag,'--notes-file','CHANGELOG.md']:[])]);
     return {tag,reused:true};
   }
-  run(['release','create',tag,...files,'--repo',repo,'--target',sha,'--title','GitPulse '+tag,
+  run(['release','create',tag,...files,'--repo',repo,'--target',sha,'--title','DevDeck '+tag,
     '--latest','--notes-file','CHANGELOG.md']);
   return {tag,reused:false};
 }

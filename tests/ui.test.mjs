@@ -17,7 +17,8 @@ async function until(predicate) {
 }
 const scripts=['extension/runtime.js','extension/config.js','extension/core.js','extension/symbols.js','extension/graphics.js','extension/controls.js','extension/qr-code.js',
   'extension/utilities.js','extension/network.js','extension/codec.js','extension/ip-panel.js','extension/codec-panel.js','extension/speed-panel.js',
-  'extension/time-panel.js','extension/code-panel.js','extension/toolbox.js','extension/boards.js','tests/fixture.js','extension/newtab.js']
+  'extension/time-panel.js','extension/code-panel.js','extension/toolbox.js','extension/boards.js',
+  'extension/workspace.js','extension/workspace-editor.js','tests/fixture.js','extension/newtab.js']
   .map(path=>new Script(read(path),{filename:resolve(path)}));
 async function app(t,prepare,eventBoards=false,ready=true) {
   // jsdom never loads subresources, and the only data source is the local fixture.
@@ -51,6 +52,152 @@ async function app(t,prepare,eventBoards=false,ready=true) {
   if (ready) await until(()=>Array.from(doc.querySelectorAll('#top-rows,#list-rows,#watch-rows')).every(e=>!e.querySelector('.skeleton')));
   return {win,el,all,click,input,submit,keys:win.GP.keys,data:win.demo.data};
 }
+test('workspace changes are staged, keyboard-sortable, escaped, saved once and resettable',async t=>{
+  const {win,el,all,click,input,data,keys}=await app(t);
+  const action=(op,id)=>el((id?'[data-id="'+id+'"] ':'')+'[data-edit="'+op+'"]').click();
+  const list=()=>all('.ws-row').map(row=>row.dataset.id);
+  const panel=()=>el('dialog');
+  const before=structuredClone(data[keys.favorites]);
+  const requests=win.demo.calls.length;
+  assert.equal(el('.brand b').textContent,'DevDeck');
+  click('workspace');
+  assert.deepEqual(list(),['summary','top','watch','list']);
+  action('remove','watch');
+  action('close');
+  assert.equal(data[keys.workspace],undefined);
+  assert(el('.board.watch'));
+  click('workspace');
+  action('select','watch');
+  input('.ws-config input','<b>test</b>');
+  el('[data-edit=width][data-pick=full]').click();
+  el('[data-id=watch] [data-edit=drag]').dispatchEvent(new win.KeyboardEvent('keydown',{key:'Home',bubbles:true}));
+  assert.equal(list()[0],'watch');
+  action('remove','list');
+  el('[data-edit=add][data-id=tools]').click();
+  el('[data-edit=items][data-pick=ip]').click();
+  action('up','tools');
+  action('down','tools');
+  action('save');
+  await until(()=>!panel().open);
+  assert.deepEqual(Array.from(data[keys.workspace],row=>row.id),['watch','summary','top','tools']);
+  assert.equal(el('.watch h2').textContent,'<b>test</b>');
+  assert.equal(all('.watch h2 b,.listing,.ws-tools [data-value=ip]').length,0);
+  assert.equal(all('.ws-shortcuts button').length,5);
+  assert.deepEqual(structuredClone(data[keys.favorites]),before);
+  assert.equal(win.demo.calls.length,requests);
+  click('workspace');action('reset');action('save');
+  await until(()=>!panel().open);
+  assert(el('.listing'));
+  assert.equal(all('.boards .board').length,2);
+  assert.equal(all('.ws-shortcuts').length,0);
+});
+test('workspace only queries required sources and renders temporary search without restoring removed lists',async t=>{
+  const {win,el,all,click,input,keys,data}=await app(t,w=>{
+    w.demo.data[w.GP.keys.workspace]=[{id:'tools',items:['json']},{id:'favorites',sort:'stars'},{id:'summary',items:['saved']}];
+  });
+  assert.equal(win.demo.calls.length,0);
+  assert.equal(all('.ws-shortcuts button').length,1);
+  assert.equal(all('.ws-repo').length,3);
+  assert.equal(all('.summary .card').length,1);
+  assert.equal(all('.board,.listing').length,0);
+  input('#q','react');
+  el('#search').dispatchEvent(new win.Event('submit',{bubbles:true,cancelable:true}));
+  await until(()=>win.demo.calls.some(r=>r.keyword==='react'));
+  assert(el('.listing .remote'));
+  click('reset','list');
+  assert.equal(all('.listing').length,0);
+  assert.equal(data[keys.workspace].length,3);
+  click('workspace');
+  el('[data-edit=select][data-id=favorites]').click();
+  el('[data-edit=limit][data-pick="5"]').click();
+  el('[data-edit=sort][data-pick=recent]').click();
+  el('[data-edit=save]').click();
+  await until(()=>all('.ws-repo').length===5);
+});
+test('workspace handles empty layouts and a failed storage write without losing drafts',async t=>{
+  const {win,el,all,click,data,keys}=await app(t,w=>{w.demo.data[w.GP.keys.workspace]=[];});
+  assert.equal(win.demo.calls.length,0);
+  click('workspace');
+  const op=s=>el('[data-edit='+s+']').click();
+  el('[data-edit=add][data-id=summary]').click();
+  for(const name of ['forks','repos','saved','stars'])el('[data-pick='+name+']').click();
+  assert.equal(all('.ws-picks [aria-pressed=true]').length,1);
+  const local=win.chrome.storage.local,save=local.set;
+  local.set=async()=>{throw Error('offline');};
+  op('save');
+  await until(()=>el('#validation').textContent.includes('保存失败'));
+  assert.equal(data[keys.workspace].length,0);
+  local.set=save;
+  op('save');
+  await until(()=>all('.summary .card').length===1);
+  await until(()=>win.demo.calls.length>0);
+  assert.equal(all('.board.top,.listing').length,0);
+  click('workspace');
+  el('[data-edit=add][data-id=top]').click();
+  el('[data-pick=forks]').click();
+  op('save');
+  await until(()=>all('.board.top .metrics .selected')[0]?.textContent.includes('Fork'));
+  assert.equal(data[keys.view].topMetric,'forks');
+  assert.equal(data[keys.workspace].length,2);
+});
+test('workspace drag preview can cancel safely or commit with a pointer without extra reads',async t=>{
+  const {win,el,click,all}=await app(t);
+  click('workspace');
+  const order=el('.ws-order'),list=()=>all('.ws-row').map(row=>row.dataset.id);
+  const before=list();
+  const handle=el('.ws-row[data-id=list] [data-edit=drag]');
+  handle.setPointerCapture=()=>{};
+  all('.ws-row').forEach((row,i)=>Object.defineProperty(row,'offsetTop',{value:i*50}));
+  const pointer=(clientY,id=1)=>({target:handle,button:0,pointerId:id,clientY,preventDefault(){}});
+  order.onpointerdown(pointer(165));
+  order.onpointermove(pointer(65));
+  await wait(25);
+  assert(order.classList.contains('moving'));
+  order.onpointercancel(pointer(65));
+  assert.deepEqual(list(),before);
+  assert(!order.classList.contains('moving'));
+  order.onpointerdown(pointer(165));
+  const cancel=new win.Event('cancel',{cancelable:true});
+  el('dialog').dispatchEvent(cancel);
+  assert(cancel.defaultPrevented);
+  order.onpointerdown(pointer(165));
+  order.onpointerup(pointer(65,2));
+  order.onpointerup(pointer(65));
+  assert.deepEqual(list(),['summary','list','top','watch']);
+  el('[data-id=list] [data-edit=select]').click();
+  const title=el('.ws-config input');
+  title.value='Code';title.dispatchEvent(new win.Event('input',{bubbles:true}));
+  title.dispatchEvent(new win.KeyboardEvent('keydown',{key:'Enter',bubbles:true}));
+  await until(()=>all('.listing h2 span')[0]?.textContent==='Code');
+});
+test('workspace editor loads on demand and a delayed open cannot replace navigation',async t=>{
+  const {win,el,all,click}=await app(t);
+  const panel=win.GPWorkspaceEditor;
+  win.GPWorkspaceEditor=undefined;
+  click('workspace');
+  const script=el('script[src$="/workspace-editor.js"]');
+  click('nav','favorites');
+  win.GPWorkspaceEditor=panel;
+  script.onload();
+  await wait(20);
+  assert.equal(all('dialog[open]').length,0);
+  assert(el('.manager'));
+});
+test('workspace follows another tab without persisting the incoming layout',async t=>{
+  let change;
+  const {win,click,all,keys,data}=await app(t,w=>{
+    w.chrome.storage.onChanged={addListener:f=>{change=f;}};
+  });
+  const writes=win.demo.calls.length;
+  change({[keys.workspace]:{newValue:[{id:'tools'}]}},'local');
+  assert.equal(all('.ws-tools').length,1);
+  assert.equal(data[keys.workspace],undefined);
+  click('refresh');
+  await wait(50);
+  assert.equal(win.demo.calls.length,writes);
+  change({[keys.workspace]:{}},'local');
+  assert.equal(all('.summary .card').length,4);
+});
 test('default event boards share one static result, keep null totals, skip verification and switch locally',async t=>{
   const {win,all,el,click}=await app(t,w=>{
     w.demo.data[w.GP.keys.watch]=[];
@@ -129,7 +276,7 @@ test('about lives in a separate settings tab with repository, release and privac
   assert(!el('#pref-3').hidden);assert(el('#pref-0').hidden);
   assert(all('#pref-3 a').some(a=>a.href==='https://github.com/librajz/gitpulse-extension'));
   assert(all('#pref-3 a').every(a=>a.rel.includes('noopener')));
-  assert.match(el('#release-info').textContent,/GitPulse 1.0.0/);
+  assert.match(el('#release-info').textContent,/DevDeck 1.0.0/);
   el('#pref-tab-3').dispatchEvent(new win.KeyboardEvent('keydown',{key:'ArrowRight',bubbles:true}));
   assert(!el('#pref-0').hidden);
 });
@@ -607,7 +754,7 @@ test('release metadata checks on opening and manually, without installing code o
   click('settings');
   await until(()=>el('#release-info').textContent.includes('当前发布') && !el('[data-action=check-release]').disabled);
   click('pref-tab','3');
-  assert.match(el('#release-info').textContent,/GitPulse 1.0.0/);
+  assert.match(el('#release-info').textContent,/DevDeck 1.0.0/);
   click('check-release');
   await until(()=>el('#release-info').textContent.includes('新版本 1.1.0'));
   assert(el('#bar [data-action=settings]').classList.contains('has-update'));
@@ -1262,7 +1409,7 @@ test('live clock, independent zones, paused clock, batch errors and TXT output',
   win.URL.createObjectURL=()=>'blob:local';
   win.HTMLAnchorElement.prototype.click=function(){name=this.download;};
   op('export');
-  assert.equal(name,'GitPulse-Time.txt');
+  assert.equal(name,'DevDeck-Time.txt');
   op('single');
   assert.equal(el('#timestamp').value,'0');
 });
@@ -1334,7 +1481,7 @@ test('QR drafts, Wi-Fi privacy, validation, local exports and batch generation',
   });
   click('utility','qr');
   const op=name=>el('[data-op="'+name+'"]').click();
-  input('.tool-input','GitPulse');
+  input('.tool-input','DevDeck');
   op('type-wifi');
   input('[data-key=ssid]','X;Y');
   assert(el('[data-op=download]').disabled);
@@ -1346,20 +1493,20 @@ test('QR drafts, Wi-Fi privacy, validation, local exports and batch generation',
   el('[data-name=security]').dispatchEvent(new win.CustomEvent('pick',{detail:{name:'security',value:'nopass'},bubbles:true}));
   assert(el('.wifi-pass').hidden);
   op('type-text');
-  assert.equal(el('.tool-input').value,'GitPulse');
+  assert.equal(el('.tool-input').value,'DevDeck');
   op('vector');op('download');
   await until(()=>files.length===2);
-  assert.deepEqual(files,['GitPulse-QR.svg','GitPulse-QR.png']);
+  assert.deepEqual(files,['DevDeck-QR.svg','DevDeck-QR.png']);
   input('[data-color=ink]','#ffffff');
   assert(el('[data-op=download]').disabled);
   input('[data-color=ink]','#000000');
   op('type-batch');
   input('.tool-input','x\n'.repeat(101));
   assert.match(el('#validation').textContent,/100/);
-  input('.tool-input','Hello\nGitPulse');
+  input('.tool-input','Hello\nDevDeck');
   op('download');
   await until(()=>files.length===3);
-  assert.equal(files[2],'GitPulse-QR.zip');
+  assert.equal(files[2],'DevDeck-QR.zip');
 });
 
 test('JSON tools validate, expose a searchable tree, preserve duplicates and copy a pointer',async t=>{
@@ -1369,12 +1516,12 @@ test('JSON tools validate, expose a searchable tree, preserve duplicates and cop
   click('utility','json');
   const op=name=>el('[data-op="'+name+'"]').click();
   assert.equal(win.document.querySelectorAll('[data-op=example],[data-op=space2],[data-op=space4],[data-op=use]').length,0);
-  input('.source','{"project":"GitPulse","list":[1,2]}');
+  input('.source','{"project":"DevDeck","list":[1,2]}');
   assert.match(el('.target').value,/\n  "project"/);
   op('minify');
   assert.ok(!el('.target').value.includes('\n'));
   op('tree');
-  input('.json-tree input','GitPulse');
+  input('.json-tree input','DevDeck');
   el('[data-pointer="/project"]').click();
   assert.equal(copied,'/project');
   op('source');
@@ -1438,7 +1585,7 @@ test('Base64 encodes, decodes, handles invalid input, binary files and downloads
   win.URL.createObjectURL=()=>'blob:local';
   win.HTMLAnchorElement.prototype.click=function(){name=this.download;};
   op('save-result');
-  assert.equal(name,'GitPulse-Base64.bin');
+  assert.equal(name,'DevDeck-Base64.bin');
 });
 test('speed test only starts on request, switches profiles, shows a history and stops on tab switch',async t=>{
   const calls=[];

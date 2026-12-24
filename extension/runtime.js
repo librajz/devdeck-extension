@@ -34,5 +34,26 @@ globalThis.GPRuntime=(()=>{
     }
     return {run,has:key=>jobs.has(key),clear:()=>jobs.clear()};
   }
-  return {registry,flights};
+  // Resolve only bundled files relative to this script, including in the offline preview.
+  const loading=flights();
+  function bundle(file,symbol) {
+    if (!/^[a-z][a-z0-9-]*\.js$/.test(file)) throw Error('Invalid bundle');
+    const src=new URL(file,document.currentScript?.src || document.URL).href;
+    const ready=()=>!!globalThis[symbol];
+    function load() {
+      if (ready()) return Promise.resolve();
+      return loading.run(src,()=>new Promise((resolve,reject)=>{
+        const script=document.createElement('script');
+        script.src=src;
+        script.onload=script.onerror=()=>{
+          script.remove();
+          if (ready()) resolve();
+          else reject(Error('bundle'));
+        };
+        document.head.append(script);
+      }));
+    }
+    return {ready,load,symbol};
+  }
+  return {registry,flights,bundle};
 })();

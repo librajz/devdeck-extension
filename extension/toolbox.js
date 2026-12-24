@@ -2,26 +2,7 @@
 
 globalThis.GPToolbox=(()=>{
   const {icon,esc}=Graphic;
-  // Resolve only bundled files relative to this script, including in the offline preview.
-  const loading=GPRuntime.flights();
-  function bundle(file,symbol) {
-    const src=new URL(file,document.currentScript?.src || document.URL).href;
-    const ready=()=>!!globalThis[symbol];
-    function load() {
-      if (ready()) return Promise.resolve();
-      return loading.run(src,()=>new Promise((resolve,reject)=>{
-        const script=document.createElement('script');
-        script.src=src;
-        script.onload=script.onerror=()=>{
-          script.remove();
-          if (ready()) resolve();
-          else reject(Error('bundle'));
-        };
-        document.head.append(script);
-      }));
-    }
-    return {ready,load,symbol};
-  }
+  const {bundle}=GPRuntime;
   const controls=bundle('controls.js','GPPicker');
   const utilities=bundle('utilities.js','GPTools');
   const network=bundle('network.js','GPNetwork');
@@ -44,7 +25,7 @@ globalThis.GPToolbox=(()=>{
   ]);
   function save(blob,name) {
     const a=document.createElement('a');
-    a.download='GitPulse-'+name;
+    a.download='DevDeck-'+name;
     a.href=URL.createObjectURL(blob);
     a.click();
     setTimeout(()=>URL.revokeObjectURL(a.href),30000);

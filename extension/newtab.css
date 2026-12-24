@@ -429,7 +429,7 @@ footer {justify-content:flex-end;gap:10px;margin-top:4px}
   :root {--header:54px;--padding:10px;--inset:12px;--gap:10px;--row:39px}
   .brand b,kbd {display:none}
   .brand {padding:0;border:none}
-  .brand svg {width:26px}
+  .brand img {width:26px;height:26px}
   #bar {gap:6px;padding-right:7px}
   #search {gap:6px;padding:0 8px;height:32px}
   #bar .tools {gap:1px}
@@ -1239,3 +1239,80 @@ dialog.toolbox {width:min(960px,94vw);height:min(790px,92dvh);border-radius:15px
   .tool-switch button {padding-inline:3px;font-size:12px;white-space:normal;line-height:1.2}
   .toolbox #validation {max-height:80px;overflow:auto}
 }
+
+/* Workspace modules and the layout editor */
+.period-bar .customize {height:30px;font-size:13px;padding-inline:10px}
+.ws-local {justify-content:flex-end}
+.date-range + .customize {margin-left:auto}
+.summary.show-1 {grid-template-columns:minmax(0,1fr)}
+.summary.show-2 {grid-template-columns:repeat(2,minmax(0,1fr))}
+@media(min-width:801px) {.summary.show-3 {grid-template-columns:repeat(3,minmax(0,1fr))}}
+.board-head h2,.ws-head h2 {min-width:0;max-width:45%}
+.board-head h2 span,.ws-head h2 span,.ws-row span {overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ws-head {display:flex;align-items:center;justify-content:space-between;height:46px;padding:0 var(--inset)}
+.ws-head h2 {max-width:75%;font-size:15px}
+.ws-head h2 svg,.ws-shortcuts svg,.ws-label svg {color:var(--accent)}
+.ws-head .link {font-size:12px}
+.ws-shortcuts {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(116px,100%),1fr));gap:8px;padding:0 var(--inset) var(--inset)}
+.ws-shortcuts button {min-width:0;font-size:13px;background:var(--canvas);height:45px}
+.ws-shortcuts button:hover {background:var(--active)}
+.ws-repo {display:grid;grid-template-columns:minmax(0,1fr) 76px 26px;align-items:center;gap:10px;padding:4px var(--inset);border-top:1px solid var(--line)}
+.ws-blank {display:grid;justify-items:center;align-content:center;gap:10px;min-height:112px;color:var(--muted)}
+dialog.workspace-edit {width:min(724px,95vw);height:min(508px,92dvh);max-height:92dvh;overflow:hidden;border-radius:14px}
+.workspace-edit article {padding:0;gap:0;height:100%}
+.workspace-edit .modal-title,.workspace-edit footer {flex:none;padding:12px 20px;margin:0}
+.workspace-edit .modal-title {border-bottom:1px solid var(--line)}
+.workspace-edit .modal-title h2 {font-size:16px}
+.workspace-edit .modal-title h2 svg {color:var(--accent)}
+.workspace-edit footer {border-top:1px solid var(--line)}
+.workspace-edit footer .link {margin-right:auto;color:var(--muted);font-size:13px}
+.workspace-edit footer .link:hover {color:var(--accent)}
+.workspace-edit #validation:not(:empty) {padding:6px 20px}
+.ws-body {flex:1;display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);min-height:0}
+.ws-stack,.ws-config {padding:18px 20px;min-width:0;overflow:auto;overscroll-behavior:contain}
+.ws-stack {border-right:1px solid var(--line)}
+.ws-config {background:var(--canvas);display:flex;flex-direction:column;gap:14px}
+.ws-config label,.ws-option {font-size:13px;color:var(--text)}
+.ws-label {display:flex;align-items:center;gap:6px;line-height:20px;font-size:14px;font-weight:600}
+.ws-label small {margin-left:auto;font-weight:400;font-size:12px;color:var(--muted)}
+.ws-order {display:grid;gap:7px;grid-template-columns:minmax(0,1fr);margin-top:12px}
+.ws-row {display:flex;align-items:center;gap:1px;min-width:0;padding:4px 7px 4px 3px;border:1px solid var(--line);background:var(--paper);border-radius:8px}
+.ws-row:has([aria-pressed=true]) {border-color:var(--active-line);background:var(--active)}
+.ws-row [data-edit=select] {min-width:0;justify-content:flex-start;flex:1;height:34px;gap:9px;font-size:13px;padding:0 6px}
+.ws-row [aria-pressed=true] {color:var(--accent);font-weight:550}
+.ws-row .tool {width:27px;height:30px;color:var(--muted);flex:none}
+.ws-row [data-edit=remove]:hover {color:var(--danger);background:var(--paper)}
+.ws-row [data-edit=drag] {cursor:grab;touch-action:none}
+.ws-order.moving {user-select:none}
+.moving .ws-row:not(.picked) {transition:transform .12s var(--ease)}
+.ws-row.picked {position:relative;z-index:1;box-shadow:0 5px 16px #143f7226;border-color:var(--accent)}
+.picked [data-edit=drag] {cursor:grabbing}
+.ws-library {margin-top:18px;display:flex;flex-wrap:wrap;gap:7px}
+.ws-library .ws-label {width:100%;margin-bottom:2px;font-size:13px;color:var(--muted)}
+.ws-library button,.ws-picks button {font-size:13px;background:var(--paper);min-height:31px;padding:3px 10px;border:1px solid var(--border)}
+.ws-library button {color:var(--accent);border-style:dashed}
+.ws-picks {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;margin-top:6px}
+.ws-picks:has(button:nth-child(3):last-child) {grid-template-columns:repeat(3,minmax(0,1fr))}
+.ws-picks button[aria-pressed=true],.ws-library button:hover {color:var(--accent);border-color:var(--active-line);background:var(--active)}
+.ws-map {display:grid;align-content:center;gap:4px;padding:10px;border:1px solid var(--line);border-radius:9px;background:var(--paper);margin-top:auto}
+.ws-map>div {display:flex;gap:4px}
+.ws-map button {height:18px;flex:1;color:var(--muted);background:var(--fill);border-radius:4px;justify-content:flex-start;padding:0 8px}
+.ws-map i {height:3px;width:50%;background:currentColor;opacity:.2;border-radius:4px}
+.ws-map [aria-pressed=true] {color:var(--accent);background:var(--active)}
+@media(max-width:720px){
+  .customize span {display:none}
+  .period-bar .customize {padding:0;width:30px}
+  .period-bar .method-link {max-width:calc(100% - 45px)}
+  .board-head h2 {max-width:38%}
+  dialog.workspace-edit {height:min(710px,94dvh);max-height:94dvh}
+  .workspace-edit .modal-title,.workspace-edit footer {padding:10px 12px;gap:7px}
+  .ws-body {display:flex;flex-direction:column}
+  .ws-stack,.ws-config {padding:12px;flex:1}
+  .ws-stack {border-right:0;border-bottom:1px solid var(--line)}
+  .ws-config {gap:9px}
+  .ws-order {gap:5px;margin-top:8px}
+  .ws-library {margin-top:10px}
+  .ws-map {display:none}
+  .ws-row {padding-block:2px}
+}
+@media(prefers-reduced-motion:reduce) {.moving .ws-row:not(.picked) {transition:none}}

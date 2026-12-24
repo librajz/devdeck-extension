@@ -1,13 +1,13 @@
 <div align="center">
-  <img src="extension/icons/icon128.png" width="64" height="64" alt="GitPulse 图标">
-  <h1>GitPulse</h1>
-  <p>把 GitHub 增量榜、收藏和常用开发工具放进 Chrome 新标签页。</p>
+  <img src="extension/icons/icon128.png" width="64" height="64" alt="DevDeck 图标">
+  <h1>DevDeck</h1>
+  <p>自由组合 GitHub 增量榜、收藏和开发工具，打造自己的 Chrome 新标签页。</p>
 
   [![验证](https://github.com/librajz/gitpulse-extension/actions/workflows/ci.yml/badge.svg)](https://github.com/librajz/gitpulse-extension/actions/workflows/ci.yml)
   [下载安装包](https://github.com/librajz/gitpulse-extension/releases/tag/v1.0.0) · [功能](#功能) · [数据口径](#数据口径) · [开发](#开发) · [反馈](https://github.com/librajz/gitpulse-extension/issues)
 </div>
 
-![GitPulse 总览](docs/images/overview.png)
+![DevDeck 总览](docs/images/overview.png)
 
 *界面图使用离线示例数据，不代表实时排名。*
 
@@ -24,6 +24,12 @@
 > 当前固定为 **1.0.0**，修复覆盖同一 Release。更新时下载新包、覆盖原目录，并重新加载原扩展条目；同版本不会触发版本号更新提示。保留原目录和扩展条目可沿用收藏与设置。
 
 ## 功能
+
+在总览右上角点 **自定义**。拖动把手调整顺序，也可用上下按钮或方向键。选中模块后可修改标题、宽度或显示内容。点击「保存」应用布局，「取消」放弃修改。
+
+默认保留数据概览、热门榜单、关注关键词和仓库列表。可添加收藏与快捷工具，六种模块各放一份。移除模块保留原有数据，「恢复默认」只重置布局。工作台按当前浏览器配置保存。
+
+![自定义工作台](docs/images/editor.png)
 
 | 模块 | 可以做什么 |
 | --- | --- |
@@ -75,7 +81,7 @@
 
 事件榜和关键词静态查询无需 Token。总榜、应用及 GitHub 条件查询可配置 Token 提高配额。
 
-进入“设置 → 数据 → GitHub Token → 获取方法”，或打开 [GitHub Fine-grained token 创建页](https://github.com/settings/personal-access-tokens/new?name=GitPulse&expires_in=30)。选择 Public repositories，无需私有仓库或写入权限。Token 仅存本机，仅发给 GitHub API；提高配额不等于保证搜索完整。
+进入“设置 → 数据 → GitHub Token → 获取方法”，或打开 [GitHub Fine-grained token 创建页](https://github.com/settings/personal-access-tokens/new?name=DevDeck&expires_in=30)。选择 Public repositories，无需私有仓库或写入权限。Token 仅存本机，仅发给 GitHub API；提高配额不等于保证搜索完整。
 
 ## 隐私
 
@@ -105,6 +111,8 @@ tools/       组件构建、打包与发布
 ```
 
 ### 扩展模块
+
+工作台在 `extension/workspace.js` 声明内置模块、布局规则和数据依赖。`workspace-editor.js` 仅在打开编辑器时加载。布局保存在独立的本地键中，沿用 GitPulse 的数据命名空间与 GitHub 地址，便于原地更新。
 
 | 改动 | 入口与约定 |
 | --- | --- |

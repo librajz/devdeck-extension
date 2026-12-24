@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import '../extension/runtime.js';
 
 test('only packaged declarations with unique stable ids and compatible APIs resolve',()=>{
+  for (const path of ['../x.js','https://example.org/tool.js','data:text/javascript,','//host/tool.js'])
+    assert.throws(()=>GPRuntime.bundle(path,'External'),/Invalid bundle/);
   const registry=GPRuntime.registry([{id:'events'},{id:'code-2',api:1}]);
   assert.equal(registry.list[0],registry.get('events'));
   assert.equal(registry.get('code-2').api,1);

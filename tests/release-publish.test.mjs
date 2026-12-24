@@ -90,6 +90,7 @@ test('explicit current-release replacement moves only its checked tag and overwr
   assert.deepEqual(patch.slice(-4),['-f','sha='+sha,'-F','force=true']);
   assert(h.calls.some(a=>a[1]==='upload' && a.includes('--clobber')));
   assert(h.calls.at(-1).includes('--notes-file'));
+  assert(h.calls.at(-1).includes('DevDeck v5.0.0'));
   assert(!h.calls.some(a=>a[1]==='create'));
 });
 test('current-release replacement rejects other releases, drafts, a newer main and a changed tag before any write',()=>{
