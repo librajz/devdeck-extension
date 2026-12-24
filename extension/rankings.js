@@ -54,7 +54,7 @@ globalThis.GitRankings = (() => {
       const now=clock();
       memory ||= (await storage.get(key))[key];
       const valid=memory && Number.isFinite(memory.at) && memory.at<=now && now-memory.at<86400000;
-      if (valid && now-memory.at<(memory.failed?300000:!memory.body?.ingestedHours?60000:force?60000:1800000)) {
+      if (valid && memory.format===2 && now-memory.at<(memory.failed?300000:!memory.body?.ingestedHours || !memory.body?.search?60000:force?60000:1800000)) {
         if (memory.failed && !memory.body) throw {code:memory.warning};
         return memory;
       }
@@ -62,19 +62,19 @@ globalThis.GitRankings = (() => {
       const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),timeout);
       try {
         const response=await request(url,{signal:controller.signal,cache:'no-cache',credentials:'omit',referrerPolicy:'no-referrer'});
-        if (response.status===404) memory={at:now,body:null};
+        if (response.status===404) memory={format:2,at:now,body:null};
         else {
           if (!response.ok) throw {code:response.status===429?'rate':'network'};
           if (Number(response.headers.get('content-length'))>maxBytes) throw {code:'format'};
           const text=await response.text();
           if (text.length>maxBytes) throw {code:'format'};
-          memory={at:now,body:validate(JSON.parse(text),now),watch:previous?.watch};
+          memory={format:2,at:now,body:validate(JSON.parse(text),now),watch:previous?.watch};
           if(memory.watch?.revision!==memory.body.search?.revision)delete memory.watch;
         }
         await storage.set({[key]:memory});
         return memory;
       } catch (error) {
-        memory={at:now,body:valid?previous.body:null,failed:true,stale:true,warning:error.code||'network'};
+        memory={format:2,at:now,body:valid?previous.body:null,failed:true,stale:true,warning:error.code||'network'};
         try {await storage.set({[key]:memory});} catch {}
         if (memory.body) return memory;
         throw Object.assign(Error(memory.warning),{code:memory.warning});

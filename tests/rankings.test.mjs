@@ -101,3 +101,13 @@ test('empty bootstrap caches expire after one minute and old empty feeds show a 
   const r=await harness(()=>Response.json(stale)).service.query(spec);
   assert.equal(r.eventStatus,'delayed');assert.equal(r.warning,'events-lag');assert(r.stale);
 });
+test('an old installed cache is revalidated once without adding storage keys or touching the library',async()=>{
+  const h=harness();
+  h.data[GitRankings.key]={at:now,body:body()};
+  h.data.library=['keep-me'];
+  assert.equal((await h.service.query(spec)).items.length,1);
+  assert.equal(h.calls,1);assert.equal(h.data[GitRankings.key].format,2);
+  await h.service.query(spec);assert.equal(h.calls,1);
+  assert.deepEqual(h.data.library,['keep-me']);
+  assert.equal(Object.keys(h.data).length,2);
+});
