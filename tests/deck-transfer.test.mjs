@@ -114,3 +114,63 @@ test('capacity failures do not evict existing modules or mutate configuration',(
   assert.throws(()=>api.plan(current,packet(),true),/capacity/);
   assert.deepEqual(current,before);
 });
+
+test('append preserves local source presentation and edited group rules without creating copies',()=>{
+  const saved=sample();
+  Object.assign(saved.feeds[0],{title:'My local name',limit:1,sort:'value',mode:'cards',minutes:0});
+  Object.assign(saved.groups[0],{title:'Mine',limit:40,include:'local',mode:'cards'});
+  saved.groups[0].routes[0].include='mine';
+  const before=structuredClone(saved);
+  const next=api.plan(saved,packet());
+  assert.equal(next.updated,false);
+  assert.deepEqual(next.layout,before.layout);
+  assert.deepEqual(next.feeds,before.feeds);
+  assert.deepEqual(next.groups,before.groups);
+  assert.deepEqual(saved,before);
+  const replace=api.plan(saved,packet(),true);
+  assert.equal(replace.updated,true);
+  assert.equal(replace.feeds.length,3);
+  assert.equal(replace.groups.length,2);
+  assert.deepEqual(replace.feeds[0],before.feeds[0]);
+  assert.deepEqual(replace.groups[0],before.groups[0]);
+  assert.equal(replace.groups[1].routes[0].source,replace.feeds[2].id);
+  assert.equal(api.plan({...replace,view:saved.view},packet(),true).updated,false);
+});
+test('a renamed source with a different ID satisfies append at capacity and all route references follow it',()=>{
+  const feeds=Array.from({length:12},(_,i)=>feed('feed-'+String(i+20).padStart(8,'0'),'local'+i));
+  feeds[0]={...feeds[0],url:sample().feeds[0].url,minutes:0};
+  const current={...blank(),feeds};
+  const shared=api.create(sample(),tools,'Group only',[g]);
+  const next=api.plan(current,shared);
+  assert.equal(next.feeds.length,12);
+  assert.equal(next.groups[0].members[0],feeds[0].id);
+  assert.equal(next.groups[0].routes[0].source,feeds[0].id);
+  assert.equal(api.plan({...next,view:{}},shared).updated,false);
+});
+test('same address with changed parsing stays distinct and one-to-one matching protects intentional copies',()=>{
+  const current=sample();
+  current.feeds[0].rules.title='different';
+  const result=api.plan(current,packet());
+  assert.equal(result.feeds.length,3);
+  assert.equal(result.groups.length,2);
+  assert.equal(result.groups[1].routes[0].source,result.feeds[2].id);
+  const local=sample();
+  local.feeds[1]={...local.feeds[0],id:b,title:'Other',minutes:15};
+  const shared=api.create(local,tools,'Copy pair');
+  shared.feeds.reverse();
+  shared.feeds[0].title='Renamed in another browser';
+  const next=api.plan(local,shared);
+  assert.equal(next.updated,false);
+  assert.equal(next.groups.length,1);
+  assert.equal(next.groups[0].routes[0].source,a);
+});
+test('different group identities on the same feeds can carry distinct routes',()=>{
+  const shared=packet();
+  shared.groups[0].id=shared.layout.at(-1).id='group-11223344';
+  shared.groups[0].routes[0].name='Other route';
+  const result=api.plan(sample(),shared);
+  assert.equal(result.feeds.length,2);
+  assert.equal(result.groups.length,2);
+  assert.equal(result.groups[1].routes[0].name,'Other route');
+  assert.equal(result.groups[1].routes[0].source,a);
+});

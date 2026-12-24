@@ -109,3 +109,55 @@ test('clearing a workspace discards both pending mappings and late writes',async
   assert.equal(panels.sample(a),undefined);
   assert.deepEqual(saved,{});
 });
+
+test('changing a template ID reuses only valid full mapped rows and records the original fetch time',async t=>{
+  const {panels,mount,settle,requests,messages,saved,tick}=setup(t);
+  mount();
+  await settle();
+  const source=panels.sample(a),other={...feeds[0],id:'feed-dddddddd',title:'Another view',mode:'cards'};
+  tick(1000);
+  panels.mount([other],true);
+  await panels.sample(other.id).pending;
+  assert.equal(messages.length,2);
+  assert.equal(requests.length,1);
+  const reused=panels.sample(other.id);
+  assert.equal(reused.rows,source.rows);
+  assert.equal(reused.ts,source.ts);
+  assert.equal(reused.due,source.due);
+  assert.equal(saved[GPFeedPanels.prefix+other.id].ts,source.ts);
+  panels.clear();
+  panels.mount([other],true);
+  await panels.sample(other.id).pending;
+  assert.equal(requests.length,1);
+  assert.equal(panels.sample(other.id).rows[0].title,'Item');
+});
+test('a newer session entry wins over an older in-page mapping',async t=>{
+  const {panels,mount,settle,saved,messages,tick}=setup(t);
+  mount();await settle();tick(1000);
+  const target={...feeds[0],id:'feed-eeeeeeee'};
+  saved[GPFeedPanels.prefix+target.id]={sig:GPFeeds.signature(target),ts:1001000,rows:[{title:'Newer'}]};
+  panels.mount([target],true);
+  await panels.sample(target.id).pending;
+  assert.equal(panels.sample(target.id).rows[0].title,'Newer');
+  assert.equal(messages.length,2);
+});
+test('aliases cannot reuse expired, compact, failed or differently mapped source records',async t=>{
+  for(const mode of ['expired','compact','failed','different']){
+    const {panels,requests,settle,tick}=setup(t);
+    const from={...feeds[0],minutes:30};
+    panels.mount([from],true);
+    await settle();
+    const old=panels.sample(a);
+    if(mode==='expired')tick(300001);
+    if(mode==='compact')old.compact='1:source:false';
+    if(mode==='failed')old.error='network';
+    const target=mode==='different'?feeds[2]:feeds[1];
+    panels.mount([target],true);
+    await wait(0);
+    assert.equal(requests.length,2,mode);
+    requests[1].resolve('[{"title":"Refetched","name":"Changed"}]');
+    await panels.sample(target.id).pending;
+    assert.equal(panels.sample(target.id).rows[0].title,mode==='different'?'Changed':'Refetched');
+    panels.clear();
+  }
+});

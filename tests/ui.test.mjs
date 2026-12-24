@@ -2235,3 +2235,74 @@ test('templates report a full library without discarding anything and the visual
   assert.equal(el('.deck-cell[data-id=top] span').textContent,'Edited');
   assert.equal(el('.ws-row[data-id=top] span').textContent,'Edited');
 });
+
+test('repeated template previews preserve the DOM and recheck current storage without applying stale plans',async t=>{
+  let changed;
+  const {win,el,input,click,data,keys}=await app(t,w=>{
+    w.chrome.storage.onChanged={addListener:fn=>{changed=fn;}};
+    w.demo.data[w.GP.keys.workspace]=[];
+  });
+  const text=JSON.stringify(win.GPDeckTransfer.create({layout:[{id:'tools'}],feeds:[],groups:[],view:{}},[],'Tools'));
+  click('templates');el('[data-pane=import]').click();
+  const paste=()=>input('.deck-paste textarea',text);
+  paste();
+  const preview=el('.deck-review');
+  const apply=el('[data-deck=apply]');
+  assert(!apply.disabled);
+  changed({[keys.workspace]:{newValue:[{id:'tools',title:'Keep me'}]}},'local');
+  paste();
+  assert.equal(el('.deck-review'),preview);
+  assert(apply.disabled);
+  assert.equal(win.demo.feedCalls.length,0);
+  assert.equal(data[keys.workspace].length,0);
+  input('.deck-paste textarea','{}');
+  assert(!preview.isConnected);
+  assert(apply.disabled);
+  paste();
+  assert.notEqual(el('.deck-review'),preview);
+  el('[data-mode=layout]').click();
+  assert(!apply.disabled);
+});
+test('template source picker distinguishes field mappings at the same URL and keeps local settings',async t=>{
+  const {win,click,el,data,keys}=await app(t,w=>{
+    const source=w.GPTemplates.find(item=>item.id==='dev');
+    w.demo.data[w.GP.keys.feeds]=[w.GPFeeds.normalize({id:leftFeed,kind:'json',url:source.url,
+      title:'Authors',minutes:0,rules:{title:'user.name'}})];
+    w.demo.data[w.GP.keys.workspace]=[{id:leftFeed}];
+  });
+  const original=structuredClone(data[keys.feeds][0]);
+  await until(()=>win.demo.feedCalls.length===1);
+  click('templates');el('[data-pane=sources]').click();
+  const preset=()=>el('[data-template=dev]');
+  assert(!preset().disabled);
+  preset().click();
+  await until(()=>data[keys.feeds].length===2&&win.demo.feedCalls.length===2);
+  assert.deepEqual(data[keys.feeds][0],original);
+  assert.equal(data[keys.feeds][1].rules.title,'title');
+  assert(preset().disabled);
+  preset().click();
+  assert.equal(win.demo.feedCalls.length,2);
+});
+test('template pack and pasted share stay inactive after local changes to presentation and routes',async t=>{
+  const {win,click,el,input,data,keys}=await app(t,w=>{
+    const feed=w.GPTemplateFeed(w.GPTemplates.find(item=>item.id==='vue'),zh=>zh);
+    const other=['vscode','node'].map(key=>w.GPTemplateFeed(w.GPTemplates.find(item=>item.id===key),zh=>zh));
+    const feeds=w.demo.data[w.GP.keys.feeds]=[{...feed,title:'Custom',minutes:0,mode:'cards'},...other];
+    const groups=w.demo.data[w.GP.keys.groups]=[w.GPFeedGroups.normalize({id:'group-00000001',title:'Local',
+      members:feeds.map(f=>f.id),routes:[{name:'Mine',source:feed.id,include:'stable'}]},feeds)];
+    w.demo.data[w.GP.keys.workspace]=[{id:groups[0].id}];
+  });
+  await until(()=>win.demo.feedCalls.length===3);
+  const before=JSON.stringify(data[keys.groups]);
+  click('templates');
+  assert(el('[data-pack="1"]').disabled);
+  el('[data-pane=import]').click();
+  const library={layout:data[keys.workspace],groups:structuredClone(data[keys.groups]),feeds:structuredClone(data[keys.feeds]),view:{}};
+  library.feeds[0].title='Original';
+  library.groups[0].title='Earlier';
+  library.groups[0].routes[0].include='beta';
+  input('.deck-paste textarea',JSON.stringify(win.GPDeckTransfer.create(library,[],'Original')));
+  assert(el('[data-deck=apply]').disabled);
+  assert.equal(JSON.stringify(data[keys.groups]),before);
+  assert.equal(win.demo.feedCalls.length,3);
+});

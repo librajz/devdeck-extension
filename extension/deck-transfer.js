@@ -67,32 +67,46 @@ globalThis.GPDeckTransfer=(()=>{
       fail('invalid');
     }
   }
-  // Map dependencies before groups. Preserve distinct copies intentionally present in one template.
-  function attach(existing,items,normalizeItem,prefix,ids){
-    const all=existing.slice(),used=new Set();
+  // Reserve exact matches first. A relaxed match must not steal an intentional second copy.
+  function attach(existing,items,normalizeItem,prefix,ids,reuse){
+    if(!items.length)return existing;
+    const all=existing.slice(),available=[];
     const fingerprint=({id,...rest})=>JSON.stringify(rest);
-    const keys=existing.map(item=>{
-      try{return fingerprint(normalizeItem(item));}catch{return null;}
-    });
-    for(const item of items){
-      const key=fingerprint(item);
-      const candidates=existing.filter((s,i)=>!used.has(s.id)&&keys[i]===key);
-      let id=(candidates.find(s=>s.id===item.id)||candidates[0])?.id;
-      if(!id){
-        id=all.some(s=>s.id===item.id)?prefix+crypto.randomUUID():item.id;
-        all.push({...item,id});
+    const describe=item=>({id:item.id,key:fingerprint(item),match:reuse?.(item)});
+    for(const item of existing){
+      try{available.push(describe(normalizeItem(item)));}catch{/* Keep invalid local entries for repair. */}
+    }
+    const incoming=items.map(describe);
+    function pair(matches){
+      for(const item of incoming){
+        if(ids.has(item.id))continue;
+        const index=available.findIndex(other=>matches(item,other));
+        if(index<0)continue;
+        ids.set(item.id,available.splice(index,1)[0].id);
       }
+    }
+    pair((a,b)=>a.id===b.id&&a.key===b.key);
+    pair((a,b)=>a.key===b.key);
+    if(reuse){
+      pair((a,b)=>a.id===b.id&&a.match===b.match);
+      pair((a,b)=>a.match===b.match);
+    }
+    for(const item of items){
+      if(ids.has(item.id))continue;
+      const id=all.some(s=>s.id===item.id)?prefix+crypto.randomUUID():item.id;
+      all.push({...item,id});
       ids.set(item.id,id);
-      used.add(id);
     }
     return all;
   }
+  // Append keeps local preferences. A new group can intentionally route the same sources differently.
+  const groupIdentity=g=>JSON.stringify([g.id,g.members.slice().sort()]);
   function plan(current,data,replace=false){
     const ids=new Map();
-    const feeds=attach(current.feeds,data.feeds,GPFeeds.normalize,'feed-',ids);
+    const feeds=attach(current.feeds,data.feeds,GPFeeds.normalize,'feed-',ids,replace?null:GPFeeds.signature);
     const mapped=data.groups.map(g=>({...g,members:g.members.map(id=>ids.get(id)),
       routes:g.routes.map(r=>({...r,source:r.source?ids.get(r.source):''}))}));
-    const groups=attach(current.groups,mapped,g=>GPFeedGroups.normalize(g,feeds),'group-',ids);
+    const groups=attach(current.groups,mapped,g=>GPFeedGroups.normalize(g,feeds),'group-',ids,replace?null:groupIdentity);
     if(feeds.length>maxSources||groups.length>maxGroups)fail('capacity');
     const layout=replace?[]:current.layout.slice(),changed={};
     for(const item of data.layout){

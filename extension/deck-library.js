@@ -46,10 +46,7 @@ globalThis.GPDeckLibrary=({modal,t,state,save})=>{
     ];
     return configs.map(([title,list,subtitle,sort],i)=>{
       const items=list?list.split(' ').map(key=>GPTemplates.find(v=>v.id===key)):[];
-      const feeds=items.map(item=>{
-        return GPFeeds.normalize({...item,kind:item.format==='JSON'?'json':'rss',
-          id:'feed-0000000'+GPTemplates.indexOf(item),title:GPTemplateTitle(item,t)});
-      });
+      const feeds=items.map(item=>GPTemplateFeed(item,t));
       const groups=feeds.length?[{id:'group-0000000'+i,title,members:feeds.map(f=>f.id),sort,limit:10,
         mode:i===0?'cards':'list',dedupe:'either',routes:feeds.map(f=>({name:f.title,source:f.id}))}]:[];
       const layout=groups.length?[{id:groups[0].id,full:true}]:[{id:'tools'},{id:'favorites'}];
@@ -130,16 +127,18 @@ globalThis.GPDeckLibrary=({modal,t,state,save})=>{
   }
   function showPlan(){
     const apply=actions.querySelector('[data-deck=apply]');
-    apply.disabled=true;
-    apply.innerHTML=icon(replace?'layout-grid':'plus',15)+(replace?t('应用布局','Use layout'):t('一键添加','Add to workspace'));
-    if(!pending)return;
+    if(apply.dataset.replace!==String(replace)){
+      apply.dataset.replace=String(replace);
+      apply.innerHTML=icon(replace?'layout-grid':'plus',15)+(replace?t('应用布局','Use layout'):t('一键添加','Add to workspace'));
+    }
+    if(!pending){apply.disabled=true;return;}
     try{
       const next=plan(state(),pending,replace);
       apply.disabled=!next.updated;
-      note(!next.updated?t('当前工作台已包含这些内容','Already in your workspace'):
+      note(!next.updated?t('已添加，保留本地配置','Already added. Local settings kept.'):
         replace?t('替换显示布局，保留原数据源和分组','Replaces layout only. Sources and groups are kept.'):
-        t('保留现有模块，按模板顺序追加','Keeps existing modules and appends new ones'));
-    }catch(err){note(describe(err),true);}
+        t('保留本地配置，按顺序追加新模块','Keep local settings and append new modules'));
+    }catch(err){apply.disabled=true;note(describe(err),true);}
   }
   function importing(){
     replace=false;
@@ -154,8 +153,12 @@ globalThis.GPDeckLibrary=({modal,t,state,save})=>{
     const input=content.querySelector('input'),area=content.querySelector('textarea'),drop=content.querySelector('.deck-drop');
     const pane=content.querySelector('.deck-result');
     const empty='<div class="deck-wait">'+icon('layout-grid',28)+t('模板预览','Template preview')+'</div>';
+    let lastText;
     const inspect=(err=null)=>{
       revision++;
+      // Keep the current preview and scroll position, but check the latest workspace on every action.
+      if(!err&&pending&&area.value===lastText){showPlan();return;}
+      lastText=null;
       pending=null;
       pane.innerHTML=empty;
       note(t('仅添加可信模板','Only add trusted templates'));
@@ -164,8 +167,9 @@ globalThis.GPDeckLibrary=({modal,t,state,save})=>{
         if(area.value.trim()){
           pending=parse(area.value,tools);
           pane.innerHTML=review(pending);
+          lastText=area.value;
         }
-      }catch(e){note(describe(e),true);}
+      }catch(e){pending=null;note(describe(e),true);}
       showPlan();
     };
     async function file(f){

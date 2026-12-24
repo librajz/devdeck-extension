@@ -13,17 +13,23 @@ globalThis.GPTemplates=Object.freeze([
   {"id":"node","title":"Node.js · 版本发布","format":"JSON","url":"https://api.github.com/repos/nodejs/node/releases?per_page=6","minutes":180,"rules":{"title":"tag_name","link":"html_url","date":"published_at","summary":"name"}}
 ]);
 
-globalThis.GPTemplateTitle=(item,t)=>{
+globalThis.GPTemplateFeed=(item,t)=>{
   const english={hn:'Hacker News · Front page',sspai:'SSPAI',ithome:'IT Home',v2ex:'V2EX · Latest',
     vue:'Vue · Releases',vscode:'VS Code · Releases',dev:'DEV · Popular',hnpoints:'Hacker News · Points',node:'Node.js · Releases'};
-  return t(item.title,english[item.id]);
+  return GPFeeds.normalize({...item,kind:item.format==='JSON'?'json':'rss',
+    id:'feed-0000000'+GPTemplates.indexOf(item),title:t(item.title,english[item.id])});
 };
 globalThis.GPTemplatePicker=({grid,status,t,state,save})=>{
   const {icon,esc}=Graphic;
-  const title=item=>GPTemplateTitle(item,t);
+  const presets=new Map(GPTemplates.map(item=>[item,GPTemplateFeed(item,t)]));
+  const title=item=>presets.get(item).title;
   function match(item) {
     const {layout,feeds}=state();
-    const same=feeds.filter(f=>f.url===item.url);
+    const sig=GPFeeds.signature(presets.get(item));
+    const same=feeds.filter(f=>{
+      if(f.url!==item.url)return false;
+      try{return GPFeeds.signature(GPFeeds.normalize(f))===sig;}catch{return false;}
+    });
     const active=same.find(f=>layout.some(m=>m.id===f.id));
     return {source:active||same[0],added:!!active,full:!same.length&&feeds.length>=GPFeeds.maxSources};
   }
@@ -51,8 +57,7 @@ globalThis.GPTemplatePicker=({grid,status,t,state,save})=>{
     status.textContent='';
     try{
       const {layout,feeds}=state();
-      const feed=source||GPFeeds.normalize({...item,id:'feed-'+crypto.randomUUID(),title:title(item),
-        kind:item.format==='JSON'?'json':'rss'});
+      const feed=source||{...presets.get(item),id:'feed-'+crypto.randomUUID()};
       await save([...layout,{id:feed.id}],{},source?feeds:[...feeds,feed]);
       if(grid.closest('dialog')?.open){
         render();

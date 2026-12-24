@@ -130,13 +130,19 @@ globalThis.GPFeedPanels=(()=>{
       try{
         const cached=await readSession(key);
         if(!alive(state))return;
-        const saved=cached?.[key],now=clock();
+        let saved=cached?.[key];
+        const now=clock(),shared=state.shared;
+        state.shared=undefined;
+        // A layout swap may remap an ID without changing the address or field mapping.
+        if(!force&&shared&&shared.ts<=now&&now-shared.ts<(feed.minutes||1440)*60000&&
+           (saved?.sig!==sig||saved.compact||saved.ts<shared.ts||saved.ts>now||!Array.isArray(saved.rows)))saved=shared;
         if(saved?.sig===sig && (!saved.compact||!state.grouped&&saved.compact===compactKey(feed)) &&
            saved.ts<=now && now-saved.ts<day && saved.ts>(state.ts||0) && Array.isArray(saved.rows)){
           state.compact=saved.compact;
           state.ts=saved.ts;
           state.rows=saved.rows;
           state.due=state.ts+(feed.minutes||1440)*60000;
+          if(saved===shared)await cache(key,saved,feed);
           if(!force && state.due>now)return;
           paint(state);
         }
@@ -176,6 +182,11 @@ globalThis.GPFeedPanels=(()=>{
       groups?.mount(aggregates);
       const members=new Set(aggregates.flatMap(g=>g.members));
       const active=new Set(feeds.map(feed=>feed.id));
+      const fresh=new Map(),now=clock();
+      for(const s of states.values()){
+        if(!s.rows||s.error||s.compact||s.loading||s.due<=now||s.ts>now)continue;
+        if(s.ts>(fresh.get(s.sig)?.ts||0))fresh.set(s.sig,{sig:s.sig,rows:s.rows,ts:s.ts});
+      }
       for(const id of states.keys())if(!active.has(id))states.delete(id);
       for(const raw of feeds){
         let feed;
@@ -188,7 +199,7 @@ globalThis.GPFeedPanels=(()=>{
         const sig=GPFeeds.signature(feed);
         let state=states.get(feed.id);
         if(!state||state.sig!==sig||state.compact&&(members.has(feed.id)||state.compact!==compactKey(feed))){
-          state={sig,feed,due:0};
+          state={sig,feed,due:0,shared:fresh.get(sig)};
           states.set(feed.id,state);
         }
         const preview=previews?.get(feed.id);
