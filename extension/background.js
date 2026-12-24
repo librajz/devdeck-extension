@@ -1,5 +1,5 @@
 'use strict';
-importScripts('core.js','data.js','direct.js','updates.js','rankings.js');
+importScripts('core.js','data.js','direct.js','updates.js','event-search.js','rankings.js');
 
 const storage = chrome.storage.local;
 const request = GitData.queue({storage,request:fetch});

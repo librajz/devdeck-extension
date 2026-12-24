@@ -79,7 +79,7 @@
     calls.push(input);
     await new Promise(resolve=>setTimeout(resolve,input.period==='weekly'?500:25));
     if (input.keyword==='error' || input.keyword==='error in:name') return {ok:false,code:'network'};
-    const ids=input.keyword?[5,3,10,11,12,13,14,15,16,17]:[0,1,2,3,4,5,6,7,8,9];
+    const ids=input.keyword || input.terms?.length?[5,3,10,11,12,13,14,15,16,17]:[0,1,2,3,4,5,6,7,8,9];
     let items=ids.map(i=>rows[i]).filter(r=>input.language==='all'||input.language===r.language);
     items=items.map((r,candidate)=>{
       const i=rows.indexOf(r);
@@ -110,7 +110,7 @@
     if (eventPreview) return {ok:true,value:GP.project({source:'events',ts:now,more:false,eventStatus:'ready',
       eventDate:new Date(now+8*3600000).toISOString().slice(0,10),
       eventMeta:{partial:true,startedAt:new Date(now-5*86400000).toISOString(),collectedThrough:new Date(now-3600000).toISOString(),timeZone:'Asia/Shanghai'},
-      items:items.map(r=>({...r,stars:null,forks:null,series:[],growth:Object.fromEntries(Object.entries(r.growth).map(([p,c])=>[p,{...c,stars:Math.max(0,c.stars),forks:Math.max(0,c.forks),partial:true}]))}))},input)};
+      items:items.map(r=>({...r,metadataAt:now,growth:Object.fromEntries(Object.entries(r.growth).map(([p,c])=>[p,{...c,stars:Math.max(0,c.stars),forks:Math.max(0,c.forks),partial:true}]))}))},input)};
     return {ok:true,value:GP.project({source:GP.plan(input).trending?'trending':'search',items,ts:now,more:paged && input.page*input.pageSize<1000},input)};
   }};
 })();

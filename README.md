@@ -1,48 +1,88 @@
-# GitPulse
+<div align="center">
+  <img src="extension/icons/icon128.png" width="64" height="64" alt="GitPulse 图标">
+  <h1>GitPulse</h1>
+  <p>把 GitHub 增量榜、收藏和常用开发工具放进 Chrome 新标签页。</p>
 
-轻量 Chrome 新标签页，集中查看公开事件榜、关键词、应用分类和收藏，内置开发者常用工具。
-
-[下载安装包](https://github.com/librajz/gitpulse-extension/releases/latest) · [版本变更](CHANGELOG.md) · [数据采集](docs/EVENTS-COLLECTION.md) · [隐私说明](docs/PRIVACY.md)
+  [![验证](https://github.com/librajz/gitpulse-extension/actions/workflows/ci.yml/badge.svg)](https://github.com/librajz/gitpulse-extension/actions/workflows/ci.yml)
+  [下载安装包](https://github.com/librajz/gitpulse-extension/releases/tag/v1.0.0) · [功能](#功能) · [数据口径](#数据口径) · [开发](#开发) · [反馈](https://github.com/librajz/gitpulse-extension/issues)
+</div>
 
 ![GitPulse 总览](docs/images/overview.png)
 
-截图使用离线示例数据，展示界面，不代表当前真实排名。
+*界面图使用离线示例数据，不代表实时排名。*
 
-## 安装与更新
+## 安装
 
-下载 Release ZIP，解压到固定目录。在 Chrome 的 `chrome://extensions/` 开启开发者模式，点击“加载已解压的扩展程序”，选择含 `manifest.json` 的目录。源码用户也可直接加载 `extension/`。
+需要 Chrome 110 或更新版本，无需部署服务器。
 
-更新时覆盖原目录并重新加载原扩展条目，保留收藏与设置。当前固定为 **1.0.0**，修复覆盖当前 Release，同版本重发不触发版本号更新提示，需手动下载替换文件。早期开发预览版的首次迁移也使用上述方式。
+1. 从 [当前 Release](https://github.com/librajz/gitpulse-extension/releases/tag/v1.0.0) 下载 `gitpulse-extension-1.0.0.zip`，解压到固定目录。
+2. 打开 `chrome://extensions/`，开启“开发者模式”。
+3. 点击“加载已解压的扩展程序”，选择包含 `manifest.json` 的目录。
+4. 打开新标签页即可使用。源码安装请选择仓库的 `extension/`。
+
+> [!NOTE]
+> 当前固定为 **1.0.0**，修复覆盖同一 Release。更新时下载新包、覆盖原目录，并重新加载原扩展条目；同版本不会触发版本号更新提示。保留原目录和扩展条目可沿用收藏与设置。
 
 ## 功能
 
-- 热门榜和总览默认读取维护者 Actions 生成的静态事件结果，切换周期与 Star/Fork 复用一份数据。
-- 关键词默认合并查询，原位添加和删除。应用分类在页内管理，收藏不预建文件夹。
-- IP、时间、二维码、JSON、测速及 Base64 工具。文本转换在本地完成，工具资源按需加载。
+| 模块 | 可以做什么 |
+| --- | --- |
+| 公开事件榜 | 切换今日、本周、本月及 Star/Fork，按已采集新增事件排名 |
+| 关注关键词 | 匹配名称、简介和 Topics，在全部已采集仓库中先筛选再排名；支持全部关键词合并查看 |
+| 仓库列表 | 同时查看增量、累计值、简介、语言和趋势；分页、筛选、收藏 |
+| 应用与收藏 | Android、iOS、Web、Linux 分类，页内维护自定义规则与收藏夹 |
+| 本地工具 | 时间与时间戳、二维码、JSON、Base64；文本和文件转换在本地完成 |
+| 网络工具 | 公网地址与 HTTPS 出口信息、IP 查询、网速及延迟测试 |
+| 个性设置 | 主题、语言、行距、抓取量、分页与刷新间隔，固定尺寸设置弹框及关于页 |
 
 | JSON 工具箱 | 二维码 |
 | --- | --- |
-| ![JSON 工具箱](docs/images/json.png) | ![二维码样式](docs/images/qr.png) |
+| ![JSON 工具箱](docs/images/json.png) | ![二维码](docs/images/qr.png) |
 
-![设置](docs/images/settings.png)
+![设置与关于](docs/images/settings.png)
 
-## 数据与轻量化
+## 数据口径
 
-事件从[启用时间](events/config.json)开始累积，不下载启用前的归档。日、周、月采用 UTC+8 的自然周期；启用时尚未采满的周期标记为部分周期。按已采集事件覆盖的全部仓库聚合后排序，没有累计 Star/Fork 下限。
+| 数据 | 统计方式 |
+| --- | --- |
+| 今日 / 本周 / 本月 | UTC+8 零点 / 周一零点 / 月初，截止时刻以页面标注为准 |
+| Star / Fork 增量 | 去重后的公开新增动作数；取消 Star、删除 Fork 不扣减 |
+| 累计 Star / Fork | GitHub 仓库元数据中的累计值，独立更新，不用于筛选增量候选 |
+| 关键词 | 名称、简介和 Topics 的不区分大小写文本匹配；支持 `topic:rag`、`language:Python`、`repo:owner/name` |
+| 小时趋势 | 最近已采集小时的新增动作分布；不伪造历史累计曲线 |
+| 总榜、应用和条件筛选 | GitHub 累计查询或候选数据，保留对应来源与部分结果标记 |
 
-上游公开 Events API 可能漏采，**公开事件榜不承诺 GitHub 全站完整**。新增动作不扣取消 Star 或删除 Fork。事件榜不拿候选快照补齐，尚无事件时显示“采集中”。关键词、语言或分类筛选、应用页保留 GitHub 候选查询；总榜使用 GitHub 累计值。
+关键词事件榜扫描完整的已发布仓库索引后再排序，不从全局前 1,000 名里二次筛选，不使用累计 Star/Fork 下限，也不依赖 GitHub Search 来决定匹配仓库。新增或修改关键词无需维护者调整工作流。
 
-Actions 流式读取新归档，不保留原始文件或用户资料。计数和去重状态滚动保留 32 天，覆盖 31 天月份。单份状态上限 1 GiB，静态 JSON 上限 2 MiB；缓存保留最近两份及本轮检查点。预算不足或检查点丢失时停止发布，保留旧结果，不切换付费资源。插件只缓存一份静态结果，默认 30 分钟复用；不下载原始事件或数据库。详见[采集与资源边界](docs/EVENTS-COLLECTION.md)。
+> [!IMPORTANT]
+> **“全部已采集仓库”不等于“GitHub 全站完整”。** 数据从[启用时间](events/config.json)开始积累，不补启用前历史。上游可能漏采、迟到或暂停；简介和 Topics 批量补采也有延迟。页面用 `≈`、采集截止时间和元数据待补数量说明范围，不能确认的数据不编造、不拿候选榜补齐。
+
+### 轻量化与资源边界
+
+维护者的 GitHub Actions 流式聚合公开归档，安装者只读取静态 JSON。标准公开 runner，不启用付费云查询、数据库或 CDN。
+
+- 去重和每日计数滚动保留 32 天，状态上限 1 GiB，沿用 9 GiB 缓存安全线。
+- 常规榜单单份不超过 2 MiB。关键词索引 gzip 分片，总解压预算 32 MiB；插件按块扫描、最多并发两片，不保存原始索引。
+- 插件仅持久化一份有界静态缓存，关键词各周期结果与之共用预算；超限时不持久化额外结果。转换工具输入不持久化。
+- 元数据批量补采有请求数、时间和配额限制；资源不足时明确停止或标注待补，不切换付费资源。
+
+完整流程见[采集说明](docs/EVENTS-COLLECTION.md)和[公开数据核验](docs/EVENTS-FEASIBILITY.md)。
 
 ## 可选 GitHub Token
 
-静态事件榜无需 Token。关键词、应用和累计查询可在“设置 → 数据 → GitHub Token → 获取方法”查看配置步骤。
+事件榜和关键词静态查询无需 Token。总榜、应用及 GitHub 条件查询可配置 Token 提高配额。
 
-在 [GitHub 创建 Fine-grained token](https://github.com/settings/personal-access-tokens/new?name=GitPulse&expires_in=30)，选择 Public repositories，无需私有仓库或写入权限。Token 只存本地、只发给 GitHub API，提高配额，不保证搜索完整。
+进入“设置 → 数据 → GitHub Token → 获取方法”，或打开 [GitHub Fine-grained token 创建页](https://github.com/settings/personal-access-tokens/new?name=GitPulse&expires_in=30)。选择 Public repositories，无需私有仓库或写入权限。Token 仅存本机，仅发给 GitHub API；提高配额不等于保证搜索完整。
 
-## 开发与发布
+## 隐私
 
-需要 Node.js 22+、Python 3.11+。
+收藏、关键词、设置和快照保存在浏览器本地。事件关键词在本地匹配，不把关键词发送到维护者。GitHub 条件查询会将查询条件发送给 GitHub；网络工具按功能访问固定接口，受系统和 VPN 路由影响。没有账号系统、广告、使用分析、第三方工具嵌入页或远程脚本。
+
+详见[隐私说明](docs/PRIVACY.md)，权限清单见 [manifest.json](extension/manifest.json)。
+
+## 开发
+
+需要 Node.js 22+ 和 Python 3.11+。已打包组件可直接使用，安装插件无需运行以下命令。
 
 ```sh
 npm ci --ignore-scripts
@@ -51,6 +91,16 @@ python3 -m unittest discover -s tests -p '*_test.py'
 python3 tools/package-extension.py --tag v1.0.0
 ```
 
-在 GitHub Actions 中运行 **Publish extension release**，标签需与 manifest 版本一致。组件代码已随扩展打包，无远程脚本。更多说明见[发布流程](docs/PUBLISHING.md)。
+产物位于 `dist/`，包含安装 ZIP 和 SHA-256 校验文件。离线界面预览可运行 `node tests/preview.mjs`，再打开生成的 `preview.html`，无需启动本地服务。
 
-仓库不包含开发机历史、个人路径、真实 IP、Token 或浏览器数据。界面与功能测试使用合成数据；公开源核验仅保留汇总。第三方依赖保留许可证，自有代码的开源许可证待维护者选择。
+```text
+extension/   新标签页、后台数据模块与本地工具
+events/      事件聚合、仓库元数据及静态索引发布
+tests/       模拟外部依赖的逻辑与界面测试
+docs/        界面图、数据口径和隐私说明
+tools/       组件构建、打包与发布
+```
+
+主分支中的运行文件或发布脚本变更会触发验证，并覆盖当前 `v1.0.0` 安装包。发布前校验源码提交与当前标签，避免旧任务覆盖新包。详见[发布流程](docs/PUBLISHING.md)与[版本记录](CHANGELOG.md)。
+
+第三方组件的许可证随包保留。项目自有源码的开源许可证尚待维护者选择。

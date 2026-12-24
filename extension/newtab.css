@@ -627,14 +627,15 @@ footer {justify-content:flex-end;gap:10px;margin-top:4px}
   .entry .rank {min-width:16px;height:17px}
 }
 /* Preferences */
-dialog.settings {width:min(520px,94vw);max-height:92dvh;border-radius:12px;overflow:hidden}
-.settings form {padding:0;gap:0;max-height:92dvh}
+dialog.settings {width:min(520px,94vw);height:min(600px,92dvh);max-height:92dvh;border-radius:12px;overflow:hidden}
+.settings form {padding:0;gap:0;height:100%;max-height:100%}
+.settings .modal-title,.settings .pref-tabs,.settings #validation,.settings footer {flex-shrink:0}
 .settings .modal-title {padding:12px 20px 0}
 .pref-tabs {display:flex;gap:24px;border-bottom:1px solid var(--line);padding-inline:20px}
 .pref-tabs button {height:38px;color:var(--muted);border-bottom:2px solid transparent;border-radius:0;gap:8px}
 .pref-tabs button:hover {color:var(--accent)}
 .pref-tabs button[aria-selected=true] {border-color:var(--primary);color:var(--accent);font-weight:550}
-.pref-body {overflow:auto;min-height:0}
+.pref-body {overflow:auto;min-height:0;flex:1;scrollbar-gutter:stable}
 .pref-pane {display:flex;flex-direction:column;gap:14px;padding:16px 20px}
 #pref-1 {gap:12px}
 .pref-pane p,.pref-pane small {color:var(--muted);font-size:12px;line-height:1.65}
@@ -700,6 +701,14 @@ label.toggle {display:flex;align-items:center;justify-content:space-between;curs
 .release-info strong {font-size:13px}
 .release-info small {font-size:12px;color:var(--muted)}
 .release-info .soft {padding:0 10px;font-size:12px}
+.about-brand {display:flex;align-items:center;gap:12px;padding:6px 0}
+.about-brand strong {font-size:20px}
+.about-brand p {margin:3px 0 0}
+.about-links {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.about-links a {display:grid;gap:4px;padding:12px;border:1px solid var(--line);border-radius:8px;min-width:0}
+.about-links a:hover {border-color:var(--active-line);background:var(--active)}
+.about-links strong {font-size:13px}
+.catalog-state {padding:7px 14px;font-size:11px;color:var(--muted);border-top:1px solid var(--line)}
 .tool.has-update {position:relative}
 .tool.has-update::after {content:'';position:absolute;right:5px;top:5px;width:6px;height:6px;border-radius:50%;background:var(--accent)}
 .settings label,.settings legend {font-size:13px}

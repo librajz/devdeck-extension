@@ -77,6 +77,8 @@
       worker:t('扩展已更新，请重新打开标签页','Reload this tab to reconnect to the extension'),
       partial:t('搜索结果不完整','Search results incomplete'),
       'events-lag':t('事件榜采集延迟，请稍后刷新','Event feed delayed. Refresh later'),
+      'catalog-pending':t('关键词索引生成中，请稍后刷新','Keyword index is being prepared. Refresh later'),
+      'catalog-budget':t('关键词索引超出免费资源预算','Keyword index exceeds its free resource budget'),
       incomplete:t('部分新增记录无法查全，已按可用快照补充','Incomplete timestamps. Available snapshots were used.'),
       changed:t('设置已更新，请重试','Settings changed. Retry')
     })[code] || t('暂时无法获取数据','Unable to load data');
@@ -244,7 +246,9 @@
       const unknown=Object.values(p.eventMeta?.unattributed||{}).reduce((n,x)=>n+(Number(x)||0),0);
       return 'OpenDigger · UTC+8'+(p.eventMeta?.collectedThrough?
         ' · '+t('采集至 ','Collected through ')+new Date(p.eventMeta.collectedThrough).toLocaleString(settings.uiLang):'')+
-        (!brief && unknown?' · '+t(unknown+' 条记录待归属',unknown+' unattributed records'):'');
+        (!brief && unknown?' · '+t(unknown+' 条记录待归属',unknown+' unattributed records'):'')+
+        (p.eventMeta?.keyword && p.eventMeta.metadataPending?' · '+t('元数据补采 ','Metadata pending ')+p.eventMeta.metadataPending:'')+
+        (!brief && p.eventMeta?.keyword?' · '+t('匹配名称、简介和 Topics','Matches names, descriptions and topics'):'');
     }
     const source=p.source==='mixed'?'GitHub Trending + Search':p.source==='trending'?'GitHub Trending':'GitHub Search';
     const fill=p.filling?t(' · 正在补充列表',' · Loading more repositories'):
@@ -256,10 +260,9 @@
   function methodology() {
     const title=t('排名说明','How rankings work');
     dialog('method',title,
-      '<p>'+t('按本地零点、周一或每月 1 日起算。总榜按累计值排名。','Periods start at local midnight, on Monday or on day one. All time uses totals.')+'</p>'+
-      '<p>'+t('公开事件榜按 UTC+8，从启用时起累计 Star/Fork 动作，不回填历史。上游可能漏采，未承诺全站完整。筛选、关键词和应用使用候选榜。','Public events use UTC+8 and start at activation, without backfill. Upstream gaps remain possible. Filters, keywords and apps use candidate rankings.')+'</p>'+
-      '<p>'+t('蓝点为 GitHub 可核实的新增，缺失时用快照净增。≈ 表示周期不完整，* 表示 Trending，— 表示暂无数据。','Blue dots mark verified additions. Other changes use snapshots. ≈ partial period, * Trending, — unavailable.')+'</p>'+
-      '<p>'+t('当前按已获取仓库的增量排名，可能漏掉候选外的高增长仓库。','Growth ranks cover fetched repositories and can miss fast growers outside the sample.')+'</p>');
+      '<p>'+t('事件榜从 UTC+8 今日零点、周一零点或每月 1 日起统计新增 Star/Fork，从启用时起保留，不回填历史，不承诺全站完整。','Event boards start at UTC+8 midnight, Monday or day one, retaining actions since activation. Coverage is not globally complete.')+'</p>'+
+      '<p>'+t('关键词匹配全部已采集仓库的名称、简介和 Topics，先筛选再按事件排名。元数据可能延迟。累计值独立更新，不影响事件排名。','Keywords match names, descriptions and topics across all collected repositories before event ranking. Metadata may lag. Totals update independently.')+'</p>'+
+      '<p>'+t('应用、语言及分类筛选仍按已获取仓库的增量排名，可能漏掉候选外的高增长仓库。≈ 表示周期或元数据不完整，— 表示暂无数据。','Apps, language and category filters still rank fetched candidates. ≈ marks incomplete periods or metadata; — means unavailable.')+'</p>');
     modal.querySelector('footer').remove();
   }
   function periodBar(area) {
@@ -299,7 +302,8 @@
       const total=items.reduce((n,r)=>n+r[key],0);
       const mark=valid.some(r=>marker(r,key)==='*')?'*':valid.some(r=>marker(r,key))?'≈':'';
       const amount=!valid.length?'—':all?countText(total):mark+signed(sum);
-      const sub=top?.source==='events'?t('榜内事件','Board events'):all?t('热门榜单','Top repos'):totalText+countText(total);
+      const sub=top?.source==='events' && items.some(r=>r[key]==null)?t('累计值补充中','Totals pending'):
+        all?t('热门榜单','Top repos'):totalText+countText(total);
       return [i?'git-fork':'star',label(key)+(all?t(' 总数',' total'):t(' 增量',' change')),i?2:1,
         amount,sub,values,t('热门榜单 · 按排名显示数值分布','Top repos · Distribution by rank')+
         ' · '+valid.length+'/'+items.length+' · '+(valid.length?sum.toLocaleString():'—')+(all?'':' · '+breakdown(valid,key))];
@@ -328,7 +332,8 @@
   }
   function countCell(r,key,showIcon=true,growth=false) {
     const n=r[key];
-    const detail=growth ? ' · '+originName(r.origins?.[key])+' '+signed(r.change?.[key],true) : '';
+    const detail=(growth ? ' · '+originName(r.origins?.[key])+' '+signed(r.change?.[key],true) : '')+
+      (r.metadataAt?' · '+new Date(r.metadataAt).toLocaleString(settings.uiLang):'');
     const amount=growth?growthValue(r,key)+(n!=null?'<small>'+countText(n)+'</small>':''):countText(n);
     return '<span class="count '+key+'" title="'+label(key)+' · '+t('累计 ','Total ')+(n?.toLocaleString()??'—')+detail+'">'+
       (showIcon?icon(key==='stars'?'star':'git-fork',14):'')+'<span>'+amount+'</span></span>';
@@ -350,7 +355,7 @@
     const color=area==='watch' ? colors[2] : colors[1];
     const points=r.series || [];
     const metric=view[area+'Metric'];
-    const title=t('查看仓库详情','View details')+' · '+r.fullName+
+    const title=(r.seriesKind==='event-hours'?t('小时新增趋势','Hourly additions'):t('查看仓库详情','View details'))+' · '+r.fullName+
       (r.delta==null?'':' · '+(r.delta>0?'+':'')+compact(r.delta)+' '+label(metric));
     let chart;
     if (points.length>1) chart=spark(points,color);
@@ -393,6 +398,7 @@
       if (p.loading || !panels[area]) return '<div class="skeleton" aria-label="'+t('加载中','Loading')+'"></div>';
       if (p.error || p.warning) return empty(p.warning==='partial'?t('本次搜索未返回结果，请重试','Search returned no rows. Retry'):errorText(p.error||p),'retry',t('重试','Retry'),area);
       if (p.source==='events' && p.eventStatus==='preparing') return empty(t('采集中','Collecting'));
+      if (p.eventMeta?.keyword && p.eventMeta.metadataPending) return empty(t('元数据补采中','Repository metadata is being collected'));
       if (query || (!mini && local)) return empty(t('没有匹配的仓库','No matching repositories'),'clear-text',t('清除筛选','Reset filters'),area);
       return empty(t('没有匹配的仓库','No matching repositories'),'reset',t('清除筛选','Reset filters'),area);
     }
@@ -423,7 +429,9 @@
           rank(growth && r.delta==null?'—':offset+i+1)+repoLink(r,detail)+(mini ? chart+cells :
             '<span class="badge '+cat+'" title="'+esc(category(cat))+'">'+esc(category(cat))+'</span>'+languageCell(r)+cells+chart)+saveButton(r)+'</div>';
       }).join('')+(list||mini?pagination(items.length,area):p.more ? button('more',p.loading?t('加载中…','Loading…'):t('加载更多','Load more'),
-        t('加载更多','Load more'),'more',area,p.loading?' disabled':''):'')+(partial?warning:'');
+        t('加载更多','Load more'),'more',area,p.loading?' disabled':''):'')+(partial?warning:'')+
+      (p.eventMeta?.keyword && p.eventMeta.metadataPending?'<div class="catalog-state" title="'+esc(info(area))+'">'+
+        t('元数据补采 ','Metadata pending ')+p.eventMeta.metadataPending+'</div>':'');
   }
   const boardTitle=area=>area==='watch'?titles().keywords:t('热门榜单','Top repositories');
   function miniPanel(area) {
@@ -535,7 +543,8 @@
     const keyword=area==='watch' ? view.watchKeyword || words[0] : wide ? remote || rule?.query || '' : '';
     const size=area==='watch'?Math.min(100,settings.watchCount):area==='apps'?settings.pageSize:
       area==='top' && settings.topCount>50?100:50;
-    return GP.boardPlan({area,count:settings.topCount,category:keyword ? 'all':view[area+'Category'],keyword,metric:view[area+'Metric'],
+    return GP.boardPlan({area,count:area==='watch'?settings.watchCount:settings.topCount,terms:area==='watch'?words:undefined,
+      selected:area==='watch'?view.watchKeyword:undefined,category:keyword ? 'all':view[area+'Category'],keyword,metric:view[area+'Metric'],
       period:periodFor(area),language:view[area+'Language'],pageSize:size,page});
   }
   function current(area,p) { return panels[area]===p && visible().includes(area); }
@@ -726,7 +735,7 @@
   }
   async function load(area,force=false,more=false,changing=false) {
     if (area==='watch' && !words.length) { panels.watch={items:[]};return; }
-    if (area==='watch' && !view.watchKeyword) return loadKeywords(force,changing);
+    if (area==='watch' && !view.watchKeyword && !requestFor('watch').spec.events) return loadKeywords(force,changing);
     const prior=panels[area];
     const page=more ? prior.page+1 : 1;
     const {key,spec,trending}=requestFor(area,page);
@@ -963,19 +972,18 @@
     await saveSettings({...settings,rules},view.density,true);
   }
   function settingsBody(s=settings,density=view.density) {
-    const tabs=[t('外观','Display'),t('榜单','Rankings'),t('数据','Data')];
+    const tabs=[t('外观','Display'),t('榜单','Rankings'),t('数据','Data'),t('关于','About')];
     const titles=[t('跟随系统','System'),t('浅色','Light'),t('深色','Dark')];
     const spacing=[t('紧凑','Compact'),t('标准','Standard'),t('宽松','Roomy')];
     const panel=i=>'<section class="pref-pane" role="tabpanel" aria-labelledby="pref-tab-'+i+
       '" id="pref-'+i+'"'+(i?' hidden':'')+'>';
     return '<div class="pref-tabs" role="tablist">'+tabs.map((name,i)=>
-      button('pref-tab',icon(['sun','trophy','refresh-cw'][i],16)+name,name,'',i,
+      button('pref-tab',icon(['sun','trophy','refresh-cw','info'][i],16)+name,name,'',i,
         ' id="pref-tab-'+i+'" role="tab" aria-controls="pref-'+i+'" aria-selected="'+(!i)+'" tabindex="'+(i?-1:0)+'"')).join('')+
       '</div><div class="pref-body">'+panel(0)+
       choices('theme',t('主题','Theme'),['auto','light','dark'],s.theme,(_,i)=>titles[i])+
       choices('uiLang',t('界面语言','Interface language'),['zh-CN','en'],s.uiLang,v=>v==='en'?'English':'简体中文')+
       choices('density',t('列表行距','Row spacing'),['compact','standard','roomy'],density,(_,i)=>spacing[i])+
-      '<div class="release-info" id="release-info" aria-live="polite">'+releaseBody()+'</div>'+
       '</section>'+panel(1)+
       choices('defaultPeriod',t('默认周期','Default period'),Object.keys(days),s.defaultPeriod,label)+
       choices('defaultMetric',t('默认排序指标','Default ranking'),metrics,s.defaultMetric,label)+
@@ -1005,7 +1013,16 @@
       (s.githubToken?'<label class="check"><input type="checkbox" name="forget">'+t('移除已保存的 Token','Remove saved token')+'</label>':'')+
       '<div class="maintenance">'+button('snapshot',icon('refresh-cw',14)+t('立即采集','Snapshot'),t('立即采集','Snapshot'),'soft')+
       button('clear',t('清除查询缓存','Clear cache'),t('保留快照、收藏和关键词','Keep history and library'),'soft')+'</div>'+
-      '</section></div>';
+      '</section>'+panel(3)+
+      '<div class="about-brand">'+icon('github',36)+'<div><strong>GitPulse</strong><p>'+t('轻量 GitHub 看板与本地工具','A lightweight GitHub dashboard and local tools')+'</p></div></div>'+
+      '<div class="about-links">'+[
+        ['https://github.com/librajz/gitpulse-extension','GitHub',t('源代码','Source code')],
+        ['https://github.com/librajz/gitpulse-extension/releases/tag/v1.0.0',t('当前发布','Current release'),t('下载安装包','Download')],
+        ['https://github.com/librajz/gitpulse-extension/issues',t('问题反馈','Issues'),t('反馈与建议','Feedback')],
+        ['https://github.com/librajz/gitpulse-extension/blob/main/docs/PRIVACY.md',t('隐私说明','Privacy'),t('数据与权限','Data and permissions')]
+      ].map(([url,title,description])=>'<a href="'+url+'" target="_blank" rel="noopener noreferrer"><strong>'+title+'</strong><small>'+description+' ↗</small></a>').join('')+'</div>'+
+      '<div class="release-info" id="release-info" aria-live="polite">'+releaseBody()+'</div>'+
+      '<small>'+t('同版本更新：覆盖原目录后重新加载扩展。','Same-version update: replace the original files, then reload the extension.')+'</small></section></div>';
   }
   function openSettings(reset=false) {
     const defaults=t('恢复默认','Reset');
@@ -1023,7 +1040,7 @@
       info?.status==='rate'?t('稍后重试','Try later'):
       info?.available?t('新版本 ','New version ')+info.latest:
       info?.status==='unpublished'?t('尚无正式版本','No release yet'):
-      info?.status==='ok'?t('已是最新','Up to date'):'';
+      info?.status==='ok'?t('当前发布 ','Current release ')+info.latest:'';
     const link=info?.available?'<a class="link" href="'+esc(info.url)+'" target="_blank" rel="noopener noreferrer">'+
       t('查看更新','View release')+'</a>':'';
     return '<div><strong>GitPulse '+esc(current)+'</strong><small>'+esc(status)+'</small></div>'+

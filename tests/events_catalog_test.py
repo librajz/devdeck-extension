@@ -77,4 +77,17 @@ class Catalog(unittest.TestCase):
         self.assertEqual(c.fetch_nodes([1],'synthetic',open_request)[1],1000)
         with self.assertRaises(ValueError):c.fetch_nodes([1],'synthetic',lambda *a,**k:Reply(b'x'*(2*1024**2+1)))
 
+    def test_secondary_rate_limit_persists_cooldown_and_does_not_retry(self):
+        import urllib.error
+        calls=[]
+        def fetch(ids):
+            calls.append(ids)
+            raise urllib.error.HTTPError('https://api.github.com/graphql',429,'rate',{'Retry-After':'600'},None)
+        first=c.hydrate(self.db,NOW,fetcher=fetch)
+        second=c.hydrate(self.db,NOW,fetcher=fetch)
+        self.assertEqual(first['reason'],'HTTP 429')
+        self.assertEqual(second['warning'],'rate')
+        self.assertEqual(len(calls),1)
+        with self.assertRaises(ValueError):c.fetch_nodes(list(range(101)),'synthetic')
+
 if __name__=='__main__':unittest.main()

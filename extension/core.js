@@ -122,6 +122,13 @@ globalThis.GP = (() => {
   }
   function boardPlan(input) {
     const p=plan(input);
+    if(input.area==='watch' && p.spec.period!=='all' && Array.isArray(input.terms) && input.terms.length){
+      p.spec={...p.spec,keyword:'',events:true,terms:unique(input.terms.map(w=>clean(w,80))).slice(0,12),
+        selected:clean(input.selected,80),limit:boardCount(input.count)||10};
+      p.key='gitpulse.event-watch.v1.'+JSON.stringify(p.spec);
+      p.trending=false;
+      return p;
+    }
     if (['top','list'].includes(input.area) && p.spec.period!=='all' && !p.spec.keyword &&
         p.spec.category==='all' && p.spec.language==='all') {
       p.spec={...p.spec,pageSize:50,events:true,limit:Math.max(50,boardCount(input.count) || 10)};

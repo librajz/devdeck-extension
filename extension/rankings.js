@@ -38,10 +38,18 @@ globalThis.GitRankings = (() => {
         }
       }
     }
+    for(const entry of Object.values(body.repositories||{})){
+      if(!Array.isArray(entry) || entry.length!==6 || !entry.slice(0,2).every(n=>Number.isSafeInteger(n)&&n>=0) ||
+        typeof entry[2]!=='string' || entry[2].length>360 || typeof entry[3]!=='string' ||
+        !Array.isArray(entry[4]) || entry[4].length>10 || !entry[4].every(t=>typeof t==='string' && t.length<=40) ||
+        !Number.isSafeInteger(entry[5]) || entry[5]<0)throw {code:'format'};
+    }
+    for(const trend of Object.values(body.trends||{}))for(const metric of GP.metrics)
+      if(!Array.isArray(trend[metric]) || trend[metric].length>24 || !trend[metric].every(n=>Number.isSafeInteger(n)&&n>=0))throw {code:'format'};
     return body;
   }
   function create({storage,request,clock=Date.now,timeout=10000}) {
-    let pending,memory;
+    let pending,memory,search;
     async function load(force) {
       const now=clock();
       memory ||= (await storage.get(key))[key];
@@ -60,7 +68,8 @@ globalThis.GitRankings = (() => {
           if (Number(response.headers.get('content-length'))>maxBytes) throw {code:'format'};
           const text=await response.text();
           if (text.length>maxBytes) throw {code:'format'};
-          memory={at:now,body:validate(JSON.parse(text),now)};
+          memory={at:now,body:validate(JSON.parse(text),now),watch:previous?.watch};
+          if(memory.watch?.revision!==memory.body.search?.revision)delete memory.watch;
         }
         await storage.set({[key]:memory});
         return memory;
@@ -81,14 +90,37 @@ globalThis.GitRankings = (() => {
       const dataAt=body && Math.min(stamp(body.generatedAt),body.collectedThrough?stamp(body.collectedThrough):stamp(body.generatedAt));
       const delayed=body && now-dataAt>3*3600000;
       const limit=Math.min(1000,Math.max(1,Number(input.limit)||50));
-      const items=ready?period[input.metric].slice(0,limit).map(([id,fullName,stars,forks],candidate)=>({
-        id,fullName,stars:null,forks:null,description:'',language:'',topics:[],series:[],candidate,
-        growth:{[input.period]:{stars,forks,partial:period.partial}}
-      })):[];
+      let items=[];
+      const keyword=Array.isArray(input.terms);
+      if(ready && keyword){
+        search ||= GitEventSearch.create({request});
+        const cache=await search.query(body,input,memory.watch);
+        if(cache!==memory.watch){
+          const next={...memory,watch:cache};
+          if(new TextEncoder().encode(JSON.stringify(next)).length<maxBytes){memory=next;await storage.set({[key]:memory});}
+        }
+        const ids=cache.pools[input.selected||''][input.period][input.metric].slice(0,limit);
+        items=ids.map((id,candidate)=>{
+          const r=cache.rows[id],pos=8+['daily','weekly','monthly'].indexOf(input.period)*2;
+          return {id,fullName:r[1],description:r[2],language:r[3],topics:r[4],stars:r[5],forks:r[6],
+            metadataAt:r[7]*1000,series:body.trends?.[id]?.[input.metric]||[],seriesKind:'event-hours',candidate,growth:{[input.period]:{stars:r[pos],forks:r[pos+1],
+              partial:period.partial || body.search.metadataPending>0}}};
+        });
+      }else if(ready){
+        items=period[input.metric].slice(0,limit).map(([id,fullName,stars,forks],candidate)=>{
+          const meta=body.repositories?.[id];
+          return {id,fullName,stars:meta?.[0]??null,forks:meta?.[1]??null,description:meta?.[2]||'',
+            language:meta?.[3]||'',topics:meta?.[4]||[],metadataAt:(meta?.[5]||0)*1000,
+            series:body.trends?.[id]?.[input.metric]||[],seriesKind:'event-hours',candidate,
+            growth:{[input.period]:{stars,forks,partial:period.partial}}};
+        });
+      }
       return GP.project({source:'events',ts:now,items,more:false,eventDate:today,
         eventStatus:ready?'ready':delayed?'delayed':'preparing',eventMeta:body?{startedAt:body.startedAt,generatedAt:body.generatedAt,
           collectedThrough:body.collectedThrough,timeZone:body.timeZone,globalComplete:false,
-          partial:!period || period.partial,minuteGapHours:body.minuteGapHours||[],unattributed:period?.unattributed||body.unattributed||{}}:null,
+          partial:!period || period.partial,minuteGapHours:body.minuteGapHours||[],unattributed:period?.unattributed||body.unattributed||{},
+          keyword,metadataRepositories:body.search?.metadataRepositories||0,metadataPending:body.search?.metadataPending||0,
+          repositories:body.search?.repositories||0}:null,
         stale:!!saved.stale || !!delayed,warning:saved.warning || (delayed?'events-lag':undefined)},input,now);
     }
     async function clear() {memory=null;await storage.remove(key);}

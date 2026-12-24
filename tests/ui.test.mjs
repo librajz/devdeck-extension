@@ -98,6 +98,41 @@ test('an unpublished event board stays collecting without candidate substitution
   assert.match(el('#top-rows').textContent,/采集中/);
   assert.equal(all('.summary strong')[0].textContent,'—');
 });
+test('keyword event requests include every configured term and preserve cumulative display',async t=>{
+  const {win,all,el,click}=await app(t,w=>{
+    const send=w.chrome.runtime.sendMessage;
+    w.chrome.runtime.sendMessage=async m=>{
+      if(m.type!=='query' || !m.input.events)return send(m);
+      w.demo.calls.push(m.input);
+      const growth={daily:{stars:8,forks:3,partial:true},weekly:{stars:20,forks:9,partial:true},monthly:{stars:50,forks:18,partial:true}};
+      return {ok:true,value:w.GP.project({source:'events',ts:Date.now(),items:[{fullName:'demo/engine',stars:120,forks:30,
+        description:'AI engine',language:'Python',topics:['rag'],series:[1,4,8],growth}],more:false,eventStatus:'ready',
+        eventDate:new Date(Date.now()+8*3600000).toISOString().slice(0,10),eventMeta:{keyword:!!m.input.terms,
+          metadataPending:0,collectedThrough:new Date().toISOString(),partial:true}},m.input)};
+    };
+  },true);
+  assert.equal(win.demo.calls.length,2);
+  assert(win.demo.calls.every(c=>c.events && !c.keyword));
+  assert.deepEqual(Array.from(win.demo.calls.find(c=>c.terms).terms),['AI','agent','rag','llm']);
+  assert.equal(el('#watch-rows .stars small').textContent,'120');
+  assert.equal(el('#watch-rows .stars .delta').textContent,'≈+8');
+  click('word','rag');
+  await until(()=>win.demo.calls.some(c=>c.selected==='rag'));
+  assert.equal(all('#watch-rows .partial-note').length,0);
+  assert.equal(win.demo.checks.length,0);
+});
+test('about lives in a separate settings tab with repository, release and privacy links',async t=>{
+  const {click,all,el,win}=await app(t);
+  click('settings');
+  assert.equal(all('.pref-tabs [role=tab]').length,4);
+  click('pref-tab','3');
+  assert(!el('#pref-3').hidden);assert(el('#pref-0').hidden);
+  assert(all('#pref-3 a').some(a=>a.href==='https://github.com/librajz/gitpulse-extension'));
+  assert(all('#pref-3 a').every(a=>a.rel.includes('noopener')));
+  assert.match(el('#release-info').textContent,/GitPulse 1.0.0/);
+  el('#pref-tab-3').dispatchEvent(new win.KeyboardEvent('keydown',{key:'ArrowRight',bubbles:true}));
+  assert(!el('#pref-0').hidden);
+});
 test('one period for all three panels, filters, remote search and out-of-order replies',async t=>{
   const {win,el,all,click,input}=await app(t);
   await until(()=>all('.entry').length===40);
@@ -368,7 +403,8 @@ test('app rules are edited on the apps page and survive settings resets',async t
   assert.equal(el('.platforms .selected').textContent,'<AI>');
   assert.equal(all('.platforms ai').length,0);
   click('settings');
-  assert.equal(all('.settings .rule-row,#pref-tab-3').length,0);
+  assert.equal(all('.settings .rule-row').length,0);
+  assert.equal(all('#pref-tab-3').length,1);
   click('defaults');await submit();
   assert.equal(data[keys.settings].rules[0].id,id);
   click('manage-rules');click('add-rule');
@@ -548,7 +584,8 @@ test('release metadata checks on opening and manually, without installing code o
   });
   assert.equal(checks.length,1);
   click('settings');
-  await until(()=>el('#release-info').textContent.includes('已是最新') && !el('[data-action=check-release]').disabled);
+  await until(()=>el('#release-info').textContent.includes('当前发布') && !el('[data-action=check-release]').disabled);
+  click('pref-tab','3');
   assert.match(el('#release-info').textContent,/GitPulse 1.0.0/);
   click('check-release');
   await until(()=>el('#release-info').textContent.includes('新版本 1.1.0'));
