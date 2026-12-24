@@ -76,6 +76,7 @@
       storage:t('本地存储失败，请清理缓存或检查可用空间','Storage error. Clear cache or check free space'),
       worker:t('扩展已更新，请重新打开标签页','Reload this tab to reconnect to the extension'),
       partial:t('搜索结果不完整','Search results incomplete'),
+      'events-lag':t('事件榜采集延迟，请稍后刷新','Event feed delayed. Refresh later'),
       incomplete:t('部分新增记录无法查全，已按可用快照补充','Incomplete timestamps. Available snapshots were used.'),
       changed:t('设置已更新，请重试','Settings changed. Retry')
     })[code] || t('暂时无法获取数据','Unable to load data');
@@ -226,7 +227,7 @@
   function sourceDescription(area) {
     const p=panels[area];
     if (!p?.ts) return '';
-    if (p.source==='events') return p.eventStatus==='preparing'?t('采集中','Collecting'):
+    if (p.source==='events') return p.warning==='events-lag'?t('采集延迟','Feed delayed'):p.eventStatus==='preparing'?t('采集中','Collecting'):
       t('公开事件 · ','Public events · ')+(p.eventMeta?.partial?t('启用后','Since activation'):label(periodFor(area)));
     if (p.provisional) return t('当前样本已重排，正在更新仓库列表','Local sample · Updating repositories');
     const metric=view[area+'Metric'], title=label(metric);
@@ -239,8 +240,12 @@
   function info(area,brief=false) {
     const p=panels[area];
     if (!p?.ts) return '';
-    if (p.source==='events') return 'OpenDigger · UTC+8'+(p.eventMeta?.collectedThrough?
-      ' · '+t('采集至 ','Collected through ')+new Date(p.eventMeta.collectedThrough).toLocaleString(settings.uiLang):'');
+    if (p.source==='events') {
+      const unknown=Object.values(p.eventMeta?.unattributed||{}).reduce((n,x)=>n+(Number(x)||0),0);
+      return 'OpenDigger · UTC+8'+(p.eventMeta?.collectedThrough?
+        ' · '+t('采集至 ','Collected through ')+new Date(p.eventMeta.collectedThrough).toLocaleString(settings.uiLang):'')+
+        (!brief && unknown?' · '+t(unknown+' 条记录待归属',unknown+' unattributed records'):'');
+    }
     const source=p.source==='mixed'?'GitHub Trending + Search':p.source==='trending'?'GitHub Trending':'GitHub Search';
     const fill=p.filling?t(' · 正在补充列表',' · Loading more repositories'):
       p.fillError?t(' · 补充查询未完成',' · Supplement unavailable'):'';
@@ -386,7 +391,7 @@
     if (area==='watch' && !words.length) return empty(t('还没有关注关键词','No keywords yet'));
     if (!items.length) {
       if (p.loading || !panels[area]) return '<div class="skeleton" aria-label="'+t('加载中','Loading')+'"></div>';
-      if (p.error || p.warning) return empty(errorText(p.error||p),'retry',t('重试','Retry'),area);
+      if (p.error || p.warning) return empty(p.warning==='partial'?t('本次搜索未返回结果，请重试','Search returned no rows. Retry'):errorText(p.error||p),'retry',t('重试','Retry'),area);
       if (p.source==='events' && p.eventStatus==='preparing') return empty(t('采集中','Collecting'));
       if (query || (!mini && local)) return empty(t('没有匹配的仓库','No matching repositories'),'clear-text',t('清除筛选','Reset filters'),area);
       return empty(t('没有匹配的仓库','No matching repositories'),'reset',t('清除筛选','Reset filters'),area);
@@ -401,9 +406,9 @@
     const partial=warn && !p.error && !p.stale && p.warning==='partial';
     const warning=partial?
       '<details class="warning partial-note" data-area="'+area+'"'+(partialOpen.has(area)?' open':'')+'>'+
-      '<summary>'+icon('info',13)+t('搜索结果不完整','Search results incomplete')+icon('chevron-down',13)+'</summary>'+
-      '<div><p>'+t('GitHub 未确认检索完整，仓库与排名可能有遗漏。缓存会保留此状态，Token 只提高请求配额。',
-        'GitHub could not confirm search completeness. Repositories and rankings may be missing. The cache retains this status. A token increases request quota.')+'</p>'+
+      '<summary>'+icon('info',13)+t('部分搜索结果','Partial search results')+icon('chevron-down',13)+'</summary>'+
+      '<div><p>'+t('已获取 '+ranked.length+' 条。GitHub 未确认检索完整，Token 只提高请求配额。',
+        ranked.length+' rows loaded. GitHub did not confirm full coverage. A token only increases the request quota.')+'</p>'+
       button('retry',t('重试','Retry'),t('重试','Retry'),'link',area)+'</div></details>':
       warn?'<div class="warning">'+icon('info',15)+esc(errorText(p.error || p))+(p.stale?t(' · 已显示缓存',' · Cached'):'')+
         button('retry',t('重试','Retry'),t('重试','Retry'),'link',area)+'</div>':'';

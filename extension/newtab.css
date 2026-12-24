@@ -230,7 +230,7 @@ h2 {font-size:16px;line-height:24px;gap:9px;color:var(--ink);white-space:nowrap}
 .detailed .repo small {line-height:1.35;margin-top:1px;font-size:12px}
 .footnote,.warning {border-top:1px solid var(--line);font-size:12px;color:var(--muted);padding:10px var(--inset);gap:7px}
 .warning {color:var(--text);background:color-mix(in srgb,var(--orange) 10%,var(--paper))}
-.partial-note {display:block;padding:0;font-size:12px}
+.partial-note {display:block;padding:0;font-size:12px;color:var(--muted);background:var(--paper)}
 .partial-note summary {display:flex;align-items:center;gap:6px;padding:5px var(--inset);list-style:none;cursor:pointer;line-height:20px}
 .partial-note summary::-webkit-details-marker {display:none}
 .partial-note summary svg:last-child {margin-left:auto}

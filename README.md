@@ -48,7 +48,7 @@ Actions 流式读取新归档，不保留原始文件或用户资料。计数和
 npm ci --ignore-scripts
 npm test
 python3 -m unittest discover -s tests -p '*_test.py'
-python3 tools/package-extension.py --tag v1.0.0
+python3 tools/package-extension.py --tag v1.0.1
 ```
 
 在 GitHub Actions 中运行 **Publish extension release**，标签需与 manifest 版本一致。组件代码已随扩展打包，无远程脚本。更多说明见[发布流程](docs/PUBLISHING.md)。

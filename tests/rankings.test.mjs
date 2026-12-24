@@ -80,3 +80,24 @@ test('cold failures are cooled down and cross-midnight event projections do not 
   const good=await harness().service.query(spec);
   assert.equal(GP.project(good,spec,now+86400000).items[0].delta,null);
 });
+test('an old daily partition cannot hide still-valid weekly and monthly counts',async()=>{
+  const h=harness();h.tick(86400000);
+  const weekly=await h.service.query({...spec,period:'weekly'});
+  assert.equal(weekly.items[0].delta,7);assert(weekly.stale);assert.equal(weekly.warning,'events-lag');
+  assert.equal((await h.service.query({...spec,period:'monthly'})).items[0].delta,7);
+  const daily=await h.service.query(spec);assert.equal(daily.items.length,0);assert.equal(daily.eventStatus,'delayed');
+  assert.equal(h.calls,1);
+  h.tick(4*86400000);
+  assert.equal((await h.service.query({...spec,period:'weekly'})).items.length,0);
+});
+test('empty bootstrap caches expire after one minute and old empty feeds show a delay',async()=>{
+  let live=body();live.ingestedHours=0;live.collectedThrough=null;
+  live.periods=Object.fromEntries(Object.entries(live.periods).map(([p,v])=>[p,{...v,stars:[],forks:[]}]));
+  const h=harness(()=>Response.json(live));
+  assert.equal((await h.service.query(spec)).eventStatus,'preparing');
+  h.tick(61000);live=body();
+  assert.equal((await h.service.query(spec)).items.length,1);assert.equal(h.calls,2);
+  const stale=body();stale.ingestedHours=0;stale.collectedThrough=null;stale.generatedAt=new Date(now-4*3600000).toISOString();
+  const r=await harness(()=>Response.json(stale)).service.query(spec);
+  assert.equal(r.eventStatus,'delayed');assert.equal(r.warning,'events-lag');assert(r.stale);
+});

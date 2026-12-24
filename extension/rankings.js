@@ -7,6 +7,13 @@ globalThis.GitRankings = (() => {
   const maxBytes=2*1024*1024;
   const sourceDay=ms=>new Date(ms+8*3600000).toISOString().slice(0,10);
   const stamp=s=>typeof s==='string' && s.endsWith('Z')?Date.parse(s):NaN;
+  function periodStart(period,now) {
+    const d=new Date(now+8*3600000);
+    d.setUTCHours(0,0,0,0);
+    if (period==='weekly') d.setUTCDate(d.getUTCDate()-(d.getUTCDay()+6)%7);
+    if (period==='monthly') d.setUTCDate(1);
+    return d.getTime()-8*3600000;
+  }
   function validate(body,now) {
     if (body?.schema!==1 || body.coverage!=='observed-public-events' || body.globalComplete!==false ||
         body.timeZone!=='Asia/Shanghai' || !Number.isFinite(stamp(body.startedAt)) ||
@@ -39,7 +46,7 @@ globalThis.GitRankings = (() => {
       const now=clock();
       memory ||= (await storage.get(key))[key];
       const valid=memory && Number.isFinite(memory.at) && memory.at<=now && now-memory.at<86400000;
-      if (valid && now-memory.at<(memory.failed?300000:force?60000:1800000)) {
+      if (valid && now-memory.at<(memory.failed?300000:!memory.body?.ingestedHours?60000:force?60000:1800000)) {
         if (memory.failed && !memory.body) throw {code:memory.warning};
         return memory;
       }
@@ -68,19 +75,21 @@ globalThis.GitRankings = (() => {
       if (!['daily','weekly','monthly'].includes(input.period) || !GP.metrics.includes(input.metric)) throw {code:'query'};
       if (!pending) pending=load(!!force).finally(()=>{pending=null;});
       const saved=await pending,body=saved.body,now=clock(),today=sourceDay(now);
-      const current=body && sourceDay(stamp(body.periods.daily.start))===today;
-      const period=current && body.periods[input.period];
+      const entry=body?.periods[input.period];
+      const period=entry && stamp(entry.start)===periodStart(input.period,now)?entry:null;
       const ready=period && body.collectedThrough && stamp(body.collectedThrough)>stamp(period.start);
+      const dataAt=body && Math.min(stamp(body.generatedAt),body.collectedThrough?stamp(body.collectedThrough):stamp(body.generatedAt));
+      const delayed=body && now-dataAt>3*3600000;
       const limit=Math.min(1000,Math.max(1,Number(input.limit)||50));
       const items=ready?period[input.metric].slice(0,limit).map(([id,fullName,stars,forks],candidate)=>({
         id,fullName,stars:null,forks:null,description:'',language:'',topics:[],series:[],candidate,
         growth:{[input.period]:{stars,forks,partial:period.partial}}
       })):[];
       return GP.project({source:'events',ts:now,items,more:false,eventDate:today,
-        eventStatus:ready?'ready':'preparing',eventMeta:body?{startedAt:body.startedAt,
+        eventStatus:ready?'ready':delayed?'delayed':'preparing',eventMeta:body?{startedAt:body.startedAt,generatedAt:body.generatedAt,
           collectedThrough:body.collectedThrough,timeZone:body.timeZone,globalComplete:false,
-          partial:!period || period.partial,minuteGapHours:body.minuteGapHours||[]}:null,
-        stale:!!saved.stale,warning:saved.warning},input,now);
+          partial:!period || period.partial,minuteGapHours:body.minuteGapHours||[],unattributed:period?.unattributed||body.unattributed||{}}:null,
+        stale:!!saved.stale || !!delayed,warning:saved.warning || (delayed?'events-lag':undefined)},input,now);
     }
     async function clear() {memory=null;await storage.remove(key);}
     return {query,clear};

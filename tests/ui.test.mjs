@@ -503,7 +503,8 @@ test('partial results keep a compact expandable explanation and preserve its sta
   assert.match(el('#status').textContent,/^更新于 /);
   assert(!el('#status').classList.contains('outdated'));
   assert.equal(details.open,false);
-  assert.match(details.querySelector('summary').textContent,/搜索结果不完整/);
+  assert.match(details.querySelector('summary').textContent,/部分搜索结果/);
+  assert.match(details.textContent,/已获取 10 条/);
   assert.match(details.textContent,/Token 只提高请求配额/);
   assert.equal(all('#watch-rows .entry').length,10);
   assert(el('#watch-rows').firstElementChild.classList.contains('entry'));
@@ -541,14 +542,14 @@ test('release metadata checks on opening and manually, without installing code o
     w.chrome.runtime.sendMessage=async m=>{
       if(m.type!=='release') return send(m);
       checks.push(m);
-      return {ok:true,value:{status:'ok',current:'1.0.0',latest:m.force?'1.1.0':'1.0.0',
+      return {ok:true,value:{status:'ok',current:'1.0.1',latest:m.force?'1.1.0':'1.0.1',
         available:!!m.force,url:'https://github.com/librajz/gitpulse-extension/releases/tag/v1.1.0'}};
     };
   });
   assert.equal(checks.length,1);
   click('settings');
   await until(()=>el('#release-info').textContent.includes('已是最新') && !el('[data-action=check-release]').disabled);
-  assert.match(el('#release-info').textContent,/GitPulse 1.0.0/);
+  assert.match(el('#release-info').textContent,/GitPulse 1.0.1/);
   click('check-release');
   await until(()=>el('#release-info').textContent.includes('新版本 1.1.0'));
   assert(el('#bar [data-action=settings]').classList.contains('has-update'));
