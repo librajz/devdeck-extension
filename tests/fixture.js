@@ -109,7 +109,10 @@
     }
     if (eventPreview) return {ok:true,value:GP.project({source:'events',ts:now,more:false,eventStatus:'ready',
       eventDate:new Date(now+8*3600000).toISOString().slice(0,10),
-      eventMeta:{partial:true,startedAt:new Date(now-5*86400000).toISOString(),collectedThrough:new Date(now-3600000).toISOString(),timeZone:'Asia/Shanghai'},
+      eventMeta:{partial:true,startedAt:new Date(now-5*86400000).toISOString(),generatedAt:new Date(now).toISOString(),
+        collectedThrough:new Date(now-3600000).toISOString(),timeZone:'Asia/Shanghai',keyword:!!input.terms,
+        keywordRankingConfirmed:true,repositories:80000,metadataRepositories:25000,metadataPending:55000,
+        metadataUnindexed:54900,metadataUnavailable:100,metadataProgress:{status:'estimated',etaHours:4}},
       items:items.map(r=>({...r,metadataAt:now,growth:Object.fromEntries(Object.entries(r.growth).map(([p,c])=>[p,{...c,stars:Math.max(0,c.stars),forks:Math.max(0,c.forks),partial:true}]))}))},input)};
     return {ok:true,value:GP.project({source:GP.plan(input).trending?'trending':'search',items,ts:now,more:paged && input.page*input.pageSize<1000},input)};
   }};

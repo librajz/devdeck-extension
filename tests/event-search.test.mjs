@@ -34,6 +34,7 @@ test('keyword ranking scans below the global cutoff, matches descriptions and to
  assert.equal(r.items[1].delta,100);assert.equal(r.items[1].stars,2);assert.equal(r.items[1].forks,0);
  assert.equal(r.items[0].stars,null);assert.equal(r.items[1].origins.stars,'event-partial');
  assert.equal(r.eventMeta.metadataPending,1);
+ assert(r.eventMeta.keywordRankingConfirmed);
  const selected=await service.query({...input,selected:'AI',period:'monthly',metric:'forks'});
  assert.equal(selected.items[0].delta,170);assert.equal(selected.items.length,1);
  assert.equal(calls,2);assert.equal(Object.keys(data).length,1);
@@ -48,6 +49,18 @@ test('text matching is deterministic and supports explicit topic, language and r
  assert(!GitEventSearch.matches(rows[1],'topic:ra'));
  assert(GitEventSearch.matches(rows[1],'repo:small/engine'));
  assert(!GitEventSearch.matches(rows[1],'language:Go'));
+});
+test('Unicode descriptions use the same character limit as the Python publisher',async()=>{
+ const description='a'.repeat(357)+'🚀🚀🚀',inputRows=structuredClone(rows);
+ inputRows[1][2]=description;
+ const f=fixture(inputRows);f.body.repositories[1][2]=description;
+ assert.equal(GitRankings.validate(f.body,now),f.body);
+ assert(GitEventSearch.valid(inputRows[1]));
+ const service=GitEventSearch.create({request:async()=>new Response(f.bytes)});
+ const result=await service.query(f.body,{terms:['🚀'],limit:10});
+ assert.deepEqual(result.pools[''].daily.stars,[2]);
+ const invalid=structuredClone(inputRows[1]);invalid[2]+='x';assert(!GitEventSearch.valid(invalid));
+ f.body.repositories[1][2]+='x';assert.throws(()=>GitRankings.validate(f.body,now));
 });
 test('missing, oversized, malformed and incomplete catalog parts fail without Search fallback',async()=>{
  const f=fixture();
@@ -105,4 +118,32 @@ test('a failed manifest refresh retains previously computed keyword rankings wit
  const cached=await service.query(input,true);
  assert.equal(cached.items[0].delta,first.items[0].delta);assert(cached.stale);
  assert.equal(cached.warning,'network');assert.equal(calls,3);
+});
+test('missing metadata can only be ruled out when its event upper bound is below the displayed cutoff',async()=>{
+ for(const unknown of [150,50]){
+  const inputRows=rows.map(r=>[...r]);inputRows[2]=[...inputRows[2].slice(0,8),unknown,...inputRows[2].slice(9)];
+  const f=fixture(inputRows),data={};
+  const service=GitRankings.create({clock:()=>now,storage:{get:async()=>data,set:async v=>Object.assign(data,v),remove:async()=>{}},
+   request:async url=>url.endsWith('.gz')?new Response(f.bytes):Response.json(f.body)});
+  const result=await service.query({period:'daily',metric:'stars',terms:['AI'],limit:1});
+  assert.equal(result.items[0].delta,100);
+  assert.equal(result.eventMeta.unknownMaximum,unknown);
+  assert.equal(result.eventMeta.keywordRankingConfirmed,unknown<100);
+ }
+});
+test('full Topics supplements preserve twentieth and fifty-character matches while keeping the base view valid',async()=>{
+ const topics=Array.from({length:20},(_,i)=>i===19?'a'.repeat(40)+'-new-topic':'topic-'+i);
+ topics[0]='b'.repeat(40)+'-topicdata';
+ const inputRows=[[1,'small/engine','','Python',topics.slice(0,10).map(t=>t.slice(0,40)),2,0,1798099200,8,2,18,4,28,6]];
+ const f=fixture(inputRows),raw=Buffer.from(JSON.stringify({'1':[1,topics.slice(10),topics]}));
+ const extra=gzipSync(raw),hash=createHash('sha256').update(extra).digest('hex');
+ f.body.search.parts[0].extra={file:'meta-'+hash+'.json.gz',bytes:extra.length,decodedBytes:raw.length,rows:1};
+ f.body.search.fullDecodedBytes=f.body.search.decodedBytes+raw.length;
+ f.body.search.metadataPendingFull=0;f.body.search.metadataCompleteRepositories=1;
+ const data={},service=GitRankings.create({clock:()=>now,storage:{get:async()=>data,set:async v=>Object.assign(data,v),remove:async()=>{}},
+  request:async url=>url.includes('/meta-')?new Response(extra):url.endsWith('.gz')?new Response(f.bytes):Response.json(f.body)});
+ const r=await service.query({period:'daily',metric:'stars',terms:['topic:'+topics[19]],limit:1});
+ assert.equal(r.items[0].fullName,'small/engine');assert.equal(r.items[0].topics.length,20);
+ assert.equal(r.items[0].topics[0],topics[0]);
+ assert.equal(r.eventMeta.metadataPending,0);assert(r.eventMeta.keywordRankingConfirmed);
 });

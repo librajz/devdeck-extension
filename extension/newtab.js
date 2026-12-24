@@ -399,7 +399,7 @@
       if (p.loading || !panels[area]) return '<div class="skeleton" aria-label="'+t('加载中','Loading')+'"></div>';
       if (p.error || p.warning) return empty(p.warning==='partial'?t('本次搜索未返回结果，请重试','Search returned no rows. Retry'):errorText(p.error||p),'retry',t('重试','Retry'),area);
       if (p.source==='events' && p.eventStatus==='preparing') return empty(t('采集中','Collecting'));
-      if (p.eventMeta?.keyword && p.eventMeta.metadataPending) return empty(t('元数据补采中','Repository metadata is being collected'));
+      if (p.eventMeta?.keyword && p.eventMeta.metadataPending && !p.eventMeta.keywordRankingConfirmed) return empty(t('元数据补采中','Repository metadata is being collected'));
       if (query || (!mini && local)) return empty(t('没有匹配的仓库','No matching repositories'),'clear-text',t('清除筛选','Reset filters'),area);
       return empty(t('没有匹配的仓库','No matching repositories'),'reset',t('清除筛选','Reset filters'),area);
     }
@@ -432,7 +432,8 @@
       }).join('')+(list||mini?pagination(items.length,area):p.more ? button('more',p.loading?t('加载中…','Loading…'):t('加载更多','Load more'),
         t('加载更多','Load more'),'more',area,p.loading?' disabled':''):'')+(partial?warning:'')+
       (p.eventMeta?.keyword && p.eventMeta.metadataPending?'<div class="catalog-state" title="'+esc(info(area))+'">'+
-        t('元数据补采 ','Metadata pending ')+p.eventMeta.metadataPending+'</div>':'');
+        (p.eventMeta.keywordRankingConfirmed?t('当前前 '+ranked.length+' 名不受待补元数据影响','Pending metadata cannot change these top '+ranked.length+' results'):
+          t('待补元数据仍可能影响排名','Pending metadata may change this ranking'))+'</div>':'');
   }
   const boardTitle=area=>area==='watch'?titles().keywords:t('热门榜单','Top repositories');
   function miniPanel(area) {
@@ -857,6 +858,8 @@
         }
       }
       dirty.clear();
+      const progress=$('#metadata-progress');
+      if(progress)progress.innerHTML=metadataBody();
     });
   }
   function refresh(areas=visible(),force=false,changing=false) {
@@ -920,10 +923,10 @@
   }
   const langLabel = v=>v==='all'?t('全部语言','All languages'):v;
   function choices(name,title,options,chosen,describe=String) {
-    return '<fieldset class="choice '+name+'"><legend>'+title+'</legend><div>'+
+    return '<div class="pref-card"><fieldset class="choice '+name+'"><legend>'+title+'</legend><div>'+
       options.map((value,i)=>'<label><input type="radio" name="'+name+'" value="'+value+'"'+
         (value===chosen?' checked':'')+'><span>'+(name==='theme'?'<i class="swatch '+value+'"></i>':'')+
-        esc(describe(value,i))+'</span></label>').join('')+'</div></fieldset>';
+        esc(describe(value,i))+'</span></label>').join('')+'</div></fieldset></div>';
   }
   function toggle(name,title,on) {
     return '<label class="toggle"><span>'+title+'</span>'+
@@ -972,6 +975,20 @@
     }
     await saveSettings({...settings,rules},view.density,true);
   }
+  function metadataBody() {
+    const entries=[panels.top,panels.watch,...hot.values()].filter(p=>p?.eventMeta);
+    const meta=entries.sort((a,b)=>(Date.parse(b.eventMeta.generatedAt)||b.ts)-(Date.parse(a.eventMeta.generatedAt)||a.ts))[0]?.eventMeta;
+    if(!meta?.repositories)return '<strong>'+t('事件元数据','Event metadata')+'</strong><small>'+t('随榜单加载','Loads with event rankings')+'</small>';
+    const total=meta.repositories,done=meta.metadataRepositories||0,progress=meta.metadataProgress||{};
+    const pending=meta.metadataUnindexed??meta.metadataPending;
+    const eta=progress.status==='complete'?(meta.metadataUnavailable?t('可访问部分已补齐','Accessible repos indexed'):t('已补齐','Indexed')):Number.isFinite(progress.etaHours)?
+      t('预计约 '+Math.max(1,Math.ceil(progress.etaHours))+' 小时','About '+Math.max(1,Math.ceil(progress.etaHours))+' hours'):
+      progress.status==='growing'?t('队列仍在增长','Queue growing'):t('补采中','Indexing');
+    const hint=t('按最近吞吐与新增速度估算，调度和限流可能影响时间。不可访问：','Estimated from recent throughput and arrivals; scheduling and rate limits can change it. Unavailable: ')+(meta.metadataUnavailable||0);
+    return '<div class="metadata-heading"><strong>'+t('事件元数据','Event metadata')+'</strong><span>'+done.toLocaleString()+' / '+total.toLocaleString()+'</span></div>'+
+      '<progress value="'+done+'" max="'+total+'" aria-label="'+t('元数据补齐进度','Metadata indexing progress')+'"></progress>'+
+      '<div class="metadata-caption" title="'+esc(hint)+'"><small>'+t('待补 ','Pending ')+(pending||0).toLocaleString()+'</small><small>'+eta+'</small></div>';
+  }
   function settingsBody(s=settings,density=view.density) {
     const tabs=[t('外观','Display'),t('榜单','Rankings'),t('数据','Data'),t('关于','About')];
     const titles=[t('跟随系统','System'),t('浅色','Light'),t('深色','Dark')];
@@ -988,15 +1005,15 @@
       '</section>'+panel(1)+
       choices('defaultPeriod',t('默认周期','Default period'),Object.keys(days),s.defaultPeriod,label)+
       choices('defaultMetric',t('默认排序指标','Default ranking'),metrics,s.defaultMetric,label)+
-      '<div class="form-grid">'+sizeField('topCount',t('热门榜单抓取量','Top results'),s)+
+      '<div class="pref-card size-card"><div class="form-grid">'+sizeField('topCount',t('热门榜单抓取量','Top results'),s)+
       sizeField('watchCount',t('关键词抓取量','Keyword results'),s)+
       sizeField('overviewSize',t('总览每页数量','Overview per page'),s)+
-      sizeField('pageSize',t('应用每页数量','Apps per page'),s)+'</div>'+
-      toggle('strictGrowth',t('仅完整周期','Full periods only'),s.strictGrowth)+'</section>'+
+      sizeField('pageSize',t('应用每页数量','Apps per page'),s)+'</div></div>'+
+      '<div class="pref-card">'+toggle('strictGrowth',t('仅完整周期','Full periods only'),s.strictGrowth)+'</div></section>'+
       panel(2)+
-      scheduleField(s,0,t('前台刷新','Dashboard refresh'))+
-      scheduleField(s,1,t('后台采集','Snapshots'))+
-      '<div class="token-field"><div class="token-heading"><label for="github-token">GitHub Token</label>'+
+      '<div class="pref-card schedules-card">'+scheduleField(s,0,t('前台刷新','Dashboard refresh'))+
+      scheduleField(s,1,t('后台采集','Snapshots'))+'</div>'+
+      '<div class="pref-card token-field"><div class="token-heading"><label for="github-token">GitHub Token</label>'+
       button('token-help',icon('info',14)+t('获取方法','How to get one'),t('获取 Token','Get a token'),'link','',' aria-expanded="false" aria-controls="token-help"')+
       '</div><input id="github-token" type="password" name="githubToken" maxlength="255" autocomplete="off" spellcheck="false" placeholder="'+
       (s.githubToken?t('已保存，留空保留','Saved, leave blank to keep'):t('可选，仅存本机','Optional, stored locally'))+'">'+
@@ -1012,6 +1029,7 @@
       '<a href="https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens" target="_blank" rel="noopener noreferrer">'+
       t('官方说明','Official guide')+'</a></div></div>'+
       (s.githubToken?'<label class="check"><input type="checkbox" name="forget">'+t('移除已保存的 Token','Remove saved token')+'</label>':'')+
+      '<div class="pref-card metadata-card" id="metadata-progress" aria-live="polite">'+metadataBody()+'</div>'+
       '<div class="maintenance">'+button('snapshot',icon('refresh-cw',14)+t('立即采集','Snapshot'),t('立即采集','Snapshot'),'soft')+
       button('clear',t('清除查询缓存','Clear cache'),t('保留快照、收藏和关键词','Keep history and library'),'soft')+'</div>'+
       '</section>'+panel(3)+

@@ -133,6 +133,26 @@ test('about lives in a separate settings tab with repository, release and privac
   el('#pref-tab-3').dispatchEvent(new win.KeyboardEvent('keydown',{key:'ArrowRight',bubbles:true}));
   assert(!el('#pref-0').hidden);
 });
+test('settings show real indexing progress and conditional ETA without adding configurable fields',async t=>{
+ const {click,el}=await app(t,w=>{
+  const send=w.chrome.runtime.sendMessage;
+  w.chrome.runtime.sendMessage=async m=>{
+   const result=await send(m);
+   if(m.type==='query'&&m.input.events){
+    result.value.eventMeta={repositories:1000,metadataRepositories:300,metadataPending:700,
+     metadataUnindexed:695,metadataUnavailable:5,metadataProgress:{status:'estimated',etaHours:3.4}};
+   }
+   return result;
+  };
+ },true);
+ click('settings');click('pref-tab','2');
+ assert.equal(el('#metadata-progress progress').value,300);
+ assert.equal(el('#metadata-progress progress').max,1000);
+ assert.match(el('#metadata-progress').textContent,/695/);
+ assert.match(el('#metadata-progress').textContent,/4 小时/);
+ assert.match(el('.metadata-caption').title,/不可访问：5/);
+ assert.equal(el('#metadata-progress').querySelector('input'),null);
+});
 test('one period for all three panels, filters, remote search and out-of-order replies',async t=>{
   const {win,el,all,click,input}=await app(t);
   await until(()=>all('.entry').length===40);

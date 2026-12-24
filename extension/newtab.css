@@ -627,7 +627,7 @@ footer {justify-content:flex-end;gap:10px;margin-top:4px}
   .entry .rank {min-width:16px;height:17px}
 }
 /* Preferences */
-dialog.settings {width:min(520px,94vw);height:min(600px,92dvh);max-height:92dvh;border-radius:12px;overflow:hidden}
+dialog.settings {width:min(480px,94vw);height:min(500px,92dvh);max-height:92dvh;border-radius:12px;overflow:hidden}
 .settings form {padding:0;gap:0;height:100%;max-height:100%}
 .settings .modal-title,.settings .pref-tabs,.settings #validation,.settings footer {flex-shrink:0}
 .settings .modal-title {padding:12px 20px 0}
@@ -635,9 +635,28 @@ dialog.settings {width:min(520px,94vw);height:min(600px,92dvh);max-height:92dvh;
 .pref-tabs button {height:38px;color:var(--muted);border-bottom:2px solid transparent;border-radius:0;gap:8px}
 .pref-tabs button:hover {color:var(--accent)}
 .pref-tabs button[aria-selected=true] {border-color:var(--primary);color:var(--accent);font-weight:550}
-.pref-body {overflow:auto;min-height:0;flex:1;scrollbar-gutter:stable}
-.pref-pane {display:flex;flex-direction:column;gap:14px;padding:16px 20px}
-#pref-1 {gap:12px}
+.pref-body {display:flex;flex-direction:column;overflow:auto;min-height:0;flex:1;scrollbar-gutter:stable}
+.pref-pane {display:grid;flex:0 0 auto;align-content:start;gap:10px;padding:12px 20px;box-sizing:border-box}
+.pref-card {display:flex;flex-direction:column;min-width:0;padding:10px 12px;border:1px solid var(--line);border-radius:9px;background:var(--canvas)}
+.pref-card .choice {display:block;width:100%}
+.pref-card .choice legend {float:none;line-height:1.4;margin-bottom:8px;font-size:12px;color:var(--muted)}
+.pref-card .choice:not(.theme) legend {float:left;line-height:36px;margin:0}
+.pref-card .choice:not(.theme)>div {margin-left:90px}
+.pref-card .form-grid {width:100%}
+.settings .pref-card .form-grid label {grid-template-columns:minmax(0,1fr) 62px;gap:5px;font-size:12px}
+.settings .pref-card .form-grid input {width:100%}
+.schedules-card {gap:10px}
+.settings .duration input,.settings #github-token {height:32px}
+.settings .token-field {display:flex;align-items:stretch}
+.settings .token-field input {width:100%}
+.settings .maintenance .soft {flex:1;justify-content:center}
+.metadata-heading,.metadata-caption {display:flex;align-items:center;justify-content:space-between;gap:8px}
+.metadata-heading strong {font-size:13px}
+.metadata-heading span {font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}
+.metadata-card {gap:8px}
+.metadata-card progress {width:100%;height:6px;border:0;border-radius:8px;overflow:hidden;accent-color:var(--primary)}
+.metadata-card progress::-webkit-progress-bar {background:var(--line)}
+.metadata-card progress::-webkit-progress-value {background:var(--primary)}
 .pref-pane p,.pref-pane small {color:var(--muted);font-size:12px;line-height:1.65}
 .pref-pane .form-grid {gap:10px 20px}
 .manage-rules {padding:5px 7px;font-size:13px;gap:5px;color:var(--muted)}
@@ -730,8 +749,11 @@ label.toggle {display:flex;align-items:center;justify-content:space-between;curs
   .pref-body {height:auto}
   .settings .form-grid label {display:grid;grid-template-columns:1fr}
   .settings .form-grid input {width:100%}
+  .settings .pref-card .form-grid label {grid-template-columns:minmax(0,1fr)}
+  .pref-card .choice:not(.theme) legend {float:none;line-height:1.4;margin-bottom:6px}
+  .pref-card .choice:not(.theme)>div {margin-left:0}
   .rule-foot [role=alert]:not(:empty) {order:-1;width:100%}
-  .pref-pane {gap:14px}
+  .pref-pane {gap:10px}
   .choice {display:block}
   .choice legend {float:none;line-height:24px;margin-bottom:6px}
   .theme>div {gap:8px}
@@ -780,8 +802,7 @@ label.toggle {display:flex;align-items:center;justify-content:space-between;curs
 }
 
 /* Independent timers */
-#pref-2 {gap:12px}
-.schedule {display:grid;grid-template-columns:1fr 172px;align-items:center;gap:12px;position:relative;padding-right:58px}
+.schedule {display:grid;grid-template-columns:minmax(0,1fr) 152px;align-items:center;gap:8px;position:relative;padding-right:48px}
 .schedule .toggle input {position:absolute;right:0}
 .duration {display:grid;grid-template-columns:minmax(0,1fr) 84px;align-items:center}
 .duration input[type=text] {text-align:right;border-radius:7px 0 0 7px;min-width:0;font-variant-numeric:tabular-nums}
@@ -791,7 +812,7 @@ label.toggle {display:flex;align-items:center;justify-content:space-between;curs
 .duration .picker-trigger {border-radius:0 7px 7px 0;margin-left:-1px;background:var(--canvas)}
 .duration .picker>span:first-child {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 
-@media(max-width:600px) {
+@media(max-width:380px) {
   .schedule {grid-template-columns:minmax(0,1fr);padding-right:0;gap:7px}
   .schedule .toggle {padding-right:48px}
   .schedule .toggle input {top:2px}

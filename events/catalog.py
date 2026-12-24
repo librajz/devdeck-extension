@@ -321,7 +321,7 @@ def build(db, data, target):
             if size+length>PART_LIMIT:
                 flush()
             rows.append(text);size+=length
-            if item[5] is not None and (len(topics)>=10 or not row[14] or any(len(t)>40 for t in topics)):
+            if item[5] is not None and (len(topics)>=10 or not row[14] or any(len(t)>=40 for t in topics)):
                 value = [int(row[14]),topics[10:]]
                 if any(len(t)>40 for t in topics[:10]):
                     value.append(topics)
