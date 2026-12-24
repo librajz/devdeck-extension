@@ -132,8 +132,8 @@ class Catalog(unittest.TestCase):
 
     def test_growing_queue_never_promises_a_fixed_completion_time(self):
         stamp=int(NOW.timestamp())
-        c.write_meta(self.db,'metadataSamples',[{'at':stamp-600,'total':2,'new':10,'seconds':60},
-          {'at':stamp,'total':1000,'new':10,'seconds':60}])
+        c.write_meta(self.db,'metadataSamples',[{'at':stamp-600,'total':2,'pending':2,'new':10,'seconds':60,'batch':50,'points':10},
+          {'at':stamp,'total':1000,'pending':1000,'new':10,'seconds':60,'batch':50,'points':10}])
         result=c.estimate(self.db,stamp,{'requests':0})
         self.assertEqual(result['status'],'growing');self.assertIsNone(result['etaHours'])
 
@@ -142,7 +142,22 @@ class Catalog(unittest.TestCase):
         pauses=[]
         result=c.hydrate(self.db,NOW,fetcher=lambda ids:([self.node(i) for i in ids],
           {'remaining':900,'cost':1,'limit':1000,'resetAt':int(NOW.timestamp())+3600}),pause=pauses.append)
-        self.assertEqual(result['requests'],3);self.assertEqual(result['points'],3)
-        self.assertEqual(pauses,[1,1]);self.assertEqual(result['newlyCompleted'],251)
+        self.assertEqual(result['requests'],6);self.assertEqual(result['points'],6)
+        self.assertEqual(pauses,[1]*5);self.assertEqual(result['newlyCompleted'],251)
+
+    def test_fifty_character_topic_is_not_lost_and_the_base_view_stays_compatible(self):
+        topic='a'*40+'-new-topic'
+        def fetch(ids):
+            nodes=[self.node(i) for i in ids]
+            nodes[0]['repositoryTopics']={'nodes':[{'topic':{'name':topic}}],'pageInfo':{'hasNextPage':False}}
+            return nodes,1000
+        c.hydrate(self.db,NOW,fetcher=fetch)
+        data=a.snapshot(self.db,CONFIG,NOW);manifest=c.build(self.db,data,self.root)
+        part=manifest['parts'][0]
+        base=json.loads(gzip.decompress((self.root/part['file']).read_bytes()))
+        extra=json.loads(gzip.decompress((self.root/part['extra']['file']).read_bytes()))
+        self.assertEqual(len(base[0][4][0]),40)
+        self.assertEqual(extra['1'][2],[topic])
+        self.assertEqual(data['topicsFull']['1'],[topic])
 
 if __name__=='__main__':unittest.main()

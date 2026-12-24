@@ -304,7 +304,7 @@ def run(config, state, output, now=None, manifest_reader=read_manifest, archive_
         if len(blob) > JSON_LIMIT:
             raise ValueError("static JSON budget exceeded")
         (target/"snapshot.json").write_bytes(blob+b"\n")
-        status = {k:v for k,v in data.items() if k not in ("periods","repositories","topicExtras","trends")}
+        status = {k:v for k,v in data.items() if k not in ("periods","repositories","topicExtras","topicsFull","trends")}
         (target/"status.json").write_text(json.dumps(status, ensure_ascii=False, separators=(",", ":"))+"\n")
         counts.update(stateBytes=Path(state).stat().st_size, staticBytes=len(blob)+1)
         if counts["stateBytes"] > STATE_LIMIT:

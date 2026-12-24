@@ -45,6 +45,10 @@ def init(db):
     if "retry_after" not in columns:
         db.execute("ALTER TABLE repo_meta ADD COLUMN retry_after INTEGER NOT NULL DEFAULT 0")
         db.execute("UPDATE repo_meta SET retry_after=checked+604800 WHERE available=0")
+    if db.execute("PRAGMA user_version").fetchone()[0]<2:
+        db.execute("""UPDATE repo_meta SET complete=0 WHERE available=1 AND EXISTS
+          (SELECT 1 FROM json_each(topics) WHERE length(value)=40)""")
+        db.execute("PRAGMA user_version=2")
 
 
 def queue(db, stamp, priority=(), orders=(), limit=20000):
@@ -94,17 +98,24 @@ def estimate(db, stamp, result, previous=None):
     history = read_meta(db,"metadataSamples",[])
     current = counts(db)
     if result["requests"]:
-        history.append({"at":stamp,"total":current["total"],"new":result["newlyCompleted"],"seconds":result["seconds"]})
+        history.append({"at":stamp+int(result["seconds"]),"startedAt":stamp,"total":current["total"],
+          "pending":current["total"]-current["complete"]-current["unavailable"],
+          "new":result["newlyCompleted"],"newUnavailable":result["newlyUnavailable"],
+          "seconds":result["seconds"],"points":result["points"],"batch":50})
         history = history[-16:]
         write_meta(db,"metadataSamples",history)
-    samples = [h for h in history if h["seconds"]>0 and stamp-h["at"]<14400]
-    intervals = [b["at"]-a["at"] for a,b in zip(history,history[1:]) if b["at"]>a["at"]]
+    samples = [h for h in history if h.get("batch")==50 and h["new"]>0 and h.get("points",0)>0 and h["seconds"]>0 and stamp-h["at"]<14400]
+    starts = [h.get("startedAt",h["at"]) for h in history if h.get("batch")==50]
+    intervals = [b-a for a,b in zip(starts,starts[1:]) if b>a]
     cadence = max(600,sorted(intervals)[len(intervals)//2] if intervals else 600)
     # Capacity uses measured successful first-index throughput, bounded by the planned cadence.
-    rate = sum(h["new"] for h in samples)/len(samples)*3600/cadence if samples else 0
+    rate = min(sum(h["new"] for h in samples)/sum(h["seconds"] for h in samples)*300*3600/cadence,
+               HOUR_POINTS*sum(h["new"] for h in samples)/sum(h["points"] for h in samples)) if samples else 0
     arrivals = None
-    if len(history)>1 and history[-1]["at"]>history[0]["at"]:
-        arrivals = max(0,history[-1]["total"]-history[0]["total"])*3600/(history[-1]["at"]-history[0]["at"])
+    workload = [h for h in history if "pending" in h]
+    if len(workload)>1 and workload[-1]["at"]>workload[0]["at"]:
+        change = workload[-1]["pending"]-workload[0]["pending"]+sum(h["new"]+h.get("newUnavailable",0) for h in workload[1:])
+        arrivals = max(0,change)*3600/(workload[-1]["at"]-workload[0]["at"])
     elif previous and previous.get("search"):
         at = datetime.fromisoformat(previous["generatedAt"].replace("Z","+00:00")).timestamp()
         if stamp-at>=300:
@@ -163,7 +174,7 @@ def hydrate(db, now, priority=(), fetcher=None, budget=300, orders=(), previous=
     fetcher = fetcher or (lambda ids: fetch_nodes(ids, token))
     stamp = int(now.timestamp())
     retry = read_meta(db,"metadataRetryAt",0)
-    result = {"updated":0,"attempted":0,"newlyCompleted":0,"refreshed":0,"unavailable":0,
+    result = {"updated":0,"attempted":0,"newlyCompleted":0,"refreshed":0,"unavailable":0,"newlyUnavailable":0,
               "requests":0,"points":0,"warning":"","seconds":0}
     if retry>stamp:
         result.update(warning="rate",retryAt=retry)
@@ -171,11 +182,12 @@ def hydrate(db, now, priority=(), fetcher=None, budget=300, orders=(), previous=
         return result
     ids = queue(db,stamp,priority,orders)
     before = {r[0]:r[1] for r in db.execute("SELECT id,complete FROM repo_meta")}
+    unavailable_before = {r[0] for r in db.execute("SELECT id FROM repo_meta WHERE available=0")}
     ledger = [item for item in read_meta(db,"metadataBudget",[]) if stamp-item[0]<3600]
     started = time.monotonic()
     end = started+budget
     expected_cost = max(1,ledger[-1][1] if ledger else 1)
-    for offset in range(0,len(ids),100):
+    for offset in range(0,len(ids),50):
         at = stamp+int(time.monotonic()-started)
         ledger = [item for item in ledger if at-item[0]<3600]
         if sum(item[1] for item in ledger)+expected_cost>HOUR_POINTS:
@@ -187,7 +199,7 @@ def hydrate(db, now, priority=(), fetcher=None, budget=300, orders=(), previous=
             break
         if result["requests"]:
             pause(1)
-        batch = ids[offset:offset+100]
+        batch = ids[offset:offset+50]
         result["requests"] += 1
         result["attempted"] += len(batch)
         ledger.append([at,expected_cost])
@@ -208,14 +220,13 @@ def hydrate(db, now, priority=(), fetcher=None, budget=300, orders=(), previous=
             for rid,node in zip(batch,nodes):
                 if node is None or node.get("isPrivate") is True:
                     values.append((rid,"","","[]",None,None,at,0,0,at+604800))
-                    result["unavailable"] += 1
                     continue
                 if node.get("databaseId")!=rid or any(type(node.get(k)) is not int or node[k]<0 for k in ("stargazerCount","forkCount")):
                     raise ValueError("metadata identity or counters")
                 connection = node.get("repositoryTopics",{})
-                topics = [x["topic"]["name"][:40] for x in connection.get("nodes",[])]
+                topics = [x["topic"]["name"] for x in connection.get("nodes",[])]
                 complete = int(not connection.get("pageInfo",{}).get("hasNextPage",len(topics)>20))
-                if len(topics)>20:
+                if len(topics)>20 or any(not isinstance(topic,str) or len(topic)>50 for topic in topics):
                     raise ValueError("metadata topics limit")
                 values.append((rid,str(node.get("description") or "")[:360],
                     str((node.get("primaryLanguage") or {}).get("name") or "")[:80],
@@ -225,6 +236,8 @@ def hydrate(db, now, priority=(), fetcher=None, budget=300, orders=(), previous=
                   (id,description,language,topics,stars,forks,checked,available,complete,retry_after)
                   VALUES(?,?,?,?,?,?,?,?,?,?)""",values)
             result["updated"] += sum(v[7] for v in values)
+            result["unavailable"] += sum(not v[7] for v in values)
+            result["newlyUnavailable"] += sum(not v[7] and not before.get(v[0]) and v[0] not in unavailable_before for v in values)
             result["newlyCompleted"] += sum(v[8] and not before.get(v[0]) for v in values)
             result["refreshed"] += sum(v[8] and bool(before.get(v[0])) for v in values)
             if quota["remaining"]<max(50,expected_cost*2):
@@ -259,7 +272,8 @@ def build(db, data, target):
     starts = [(datetime.fromisoformat(data["periods"][p]["start"])+timedelta(hours=8)).date().isoformat()
               for p in ("daily","weekly","monthly")]
     totals = counts(db)
-    overflow = db.execute("SELECT COUNT(*) FROM repo_meta WHERE complete=1 AND json_array_length(topics)>10").fetchone()[0]
+    overflow = db.execute("""SELECT COUNT(*) FROM repo_meta WHERE complete=1 AND (json_array_length(topics)>10
+      OR EXISTS (SELECT 1 FROM json_each(topics) WHERE length(value)>40))""").fetchone()[0]
     manifest = {"schema":1,"repositories":totals["total"],"metadataRepositories":totals["complete"]-overflow,
                 "metadataPending":totals["total"]-totals["complete"]+overflow,
                 "metadataCompleteRepositories":totals["complete"],"metadataPendingFull":totals["total"]-totals["complete"],
@@ -301,14 +315,17 @@ def build(db, data, target):
         for row in db.execute(query,tuple(x for start in starts for x in (start,start))):
             item = list(row[:14])
             topics = json.loads(item[4])
-            item[4] = topics[:10]  # Existing installations retain their readable 14-column view.
+            item[4] = [topic[:40] for topic in topics[:10]]  # Keep the existing 14-column view readable.
             text = json.dumps(item,ensure_ascii=False,separators=(",",":"))
             length = len(text.encode())+1
             if size+length>PART_LIMIT:
                 flush()
             rows.append(text);size+=length
-            if item[5] is not None and (len(topics)>=10 or not row[14]):
-                supplements[str(item[0])] = [int(row[14]),topics[10:]]
+            if item[5] is not None and (len(topics)>=10 or not row[14] or any(len(t)>40 for t in topics)):
+                value = [int(row[14]),topics[10:]]
+                if any(len(t)>40 for t in topics[:10]):
+                    value.append(topics)
+                supplements[str(item[0])] = value
         flush()
     except ValueError:
         for entry in manifest["parts"]:
@@ -323,15 +340,17 @@ def build(db, data, target):
     data["search"] = manifest
     ids = {row[0] for p in data["periods"].values() for metric in ("stars","forks") for row in p[metric]}
     detailed = {row[0] for p in data["periods"].values() for metric in ("stars","forks") for row in p[metric][:100]}
-    data["repositories"], data["topicExtras"] = {}, {}
+    data["repositories"], data["topicExtras"], data["topicsFull"] = {}, {}, {}
     for rid,description,language,topics,stars,forks,checked in db.execute(
         "SELECT id,description,language,topics,stars,forks,checked FROM repo_meta WHERE available=1"):
         if rid not in ids:
             continue
         labels = json.loads(topics) if rid in detailed else []
-        data["repositories"][str(rid)] = [stars,forks,description if rid in detailed else "",language,labels[:10],checked]
+        data["repositories"][str(rid)] = [stars,forks,description if rid in detailed else "",language,[t[:40] for t in labels[:10]],checked]
         if len(labels)>10:
             data["topicExtras"][str(rid)] = labels[10:]
+        if any(len(t)>40 for t in labels[:10]):
+            data["topicsFull"][str(rid)] = labels
     data["trends"] = {}
     if detailed and data["collectedThrough"]:
         end = int(datetime.fromisoformat(data["collectedThrough"]).timestamp())//3600
