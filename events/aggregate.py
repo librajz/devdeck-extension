@@ -12,6 +12,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
 from research.archive_audit import read_manifest, parse, iso, UTC
+from events import catalog
 
 STATE_LIMIT = 1024 ** 3
 JSON_LIMIT = 2 * 1024 ** 2
@@ -63,6 +64,7 @@ def open_state(path, config, remote=None):
       CREATE TABLE IF NOT EXISTS repos(id INTEGER PRIMARY KEY,name TEXT,observed INTEGER);
       CREATE TABLE IF NOT EXISTS hours(hour TEXT PRIMARY KEY,digest TEXT,gaps INTEGER) WITHOUT ROWID;
     """)
+    catalog.init(db)
     existing = meta(db)
     start = iso(parse(config["startedAt"]))
     zone = ZoneInfo(config["timeZone"])
@@ -289,11 +291,14 @@ def run(config, state, output, now=None, manifest_reader=read_manifest, archive_
         data = snapshot(db, config, now)
         target = Path(output)
         target.mkdir(parents=True, exist_ok=True)
+        priority = {r[0] for period in data["periods"].values() for key in ("stars","forks") for r in period[key]}
+        data["metadataUpdate"] = catalog.hydrate(db, now, priority)
+        catalog.build(db, data, target)
         blob = json.dumps(data, ensure_ascii=False, separators=(",", ":")).encode()
         if len(blob) > JSON_LIMIT:
             raise ValueError("static JSON budget exceeded")
         (target/"snapshot.json").write_bytes(blob+b"\n")
-        status = {k:v for k,v in data.items() if k != "periods"}
+        status = {k:v for k,v in data.items() if k not in ("periods","repositories","trends")}
         (target/"status.json").write_text(json.dumps(status, ensure_ascii=False, separators=(",", ":"))+"\n")
         counts.update(stateBytes=Path(state).stat().st_size, staticBytes=len(blob)+1)
         if counts["stateBytes"] > STATE_LIMIT:

@@ -46,7 +46,10 @@ def publish(repo, key, directory, api=gh, objects=subprocess.check_output, push=
     if not token:
         raise ValueError("Actions token required")
     entries = []
-    for name in ("snapshot.json", "status.json"):
+    parts = status.get("search",{}).get("parts",[])
+    if any(not re.fullmatch(r"catalog-[a-f0-9]{64}\.json\.gz", entry.get("file","")) for entry in parts) or len(parts)>128:
+        raise ValueError("invalid catalog paths")
+    for name in ("snapshot.json", "status.json", *(entry["file"] for entry in parts)):
         raw = (Path(directory)/name).read_bytes()
         blob = objects(["git","hash-object","-w","--stdin"], input=raw).decode().strip()
         entries.append(f"100644 blob {blob}\t{name}\n")
